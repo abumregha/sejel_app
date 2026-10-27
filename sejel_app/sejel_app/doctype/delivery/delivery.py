@@ -4,8 +4,26 @@ from frappe.model.document import Document
 
 class Delivery(Document):
 	def validate(self):
+		self.link_schedule()
 		self.calculate_shortage()
 		self.validate_delivery_status()
+
+	def link_schedule(self):
+		if not self.shipment_schedule:
+			return
+		if not frappe.db.exists("Shipment Schedule", self.shipment_schedule):
+			frappe.throw("جدول الشحنة المحدد غير موجود")
+		sched = frappe.get_doc("Shipment Schedule", self.shipment_schedule)
+		if sched.delivery and sched.delivery != self.name:
+			frappe.throw("تم تسجيل استلام هذه الشحنة المجدولة مسبقاً")
+		if not self.invoice_number:
+			self.invoice_number = sched.invoice_number
+		if not self.fuel_type:
+			self.fuel_type = sched.fuel_type
+		if not self.supplier:
+			self.supplier = sched.supplier
+		if not self.scheduled_date:
+			self.scheduled_date = sched.expected_shipping_date
 
 	def calculate_shortage(self):
 		if self.pre_reading is not None and self.post_reading is not None:
