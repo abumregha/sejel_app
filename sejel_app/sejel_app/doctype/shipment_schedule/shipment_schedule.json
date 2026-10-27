@@ -3,7 +3,7 @@
   "creation": "2026-10-18 06:00:00.000000",
   "doctype": "DocType",
   "engine": "InnoDB",
-  "field_order": ["station", "deposit", "invoice_number", "fuel_type", "quantity", "expected_shipping_date", "status", "unit_price", "total_amount", "delivery", "serial_number", "notes"],
+  "field_order": ["station", "deposit", "invoice_number", "fuel_type", "supplier", "quantity", "expected_shipping_date", "status", "unit_price", "total_amount", "delivery", "serial_number", "notes"],
   "fields": [
     {
       "fieldname": "station",
@@ -35,6 +35,12 @@
       "label": "Fuel Type",
       "options": "Fuel Type",
       "reqd": 1
+    },
+    {
+      "fieldname": "supplier",
+      "fieldtype": "Link",
+      "label": "Supplier",
+      "options": "Marketing Company"
     },
     {
       "fieldname": "quantity",

@@ -3,7 +3,7 @@
  "creation": "2026-09-08 06:00:00.000000",
  "doctype": "DocType",
  "engine": "InnoDB",
-  "field_order": ["station", "tank", "fuel_type", "supplier", "requested_quantity", "expected_quantity", "received_quantity", "shortage", "order_date", "arrival_date", "scheduled_date", "pre_reading", "post_reading", "document_number", "invoice_number", "invoiced_amount", "paid_amount", "payment_date", "payment_reference", "payment_status", "status", "is_unscheduled", "total_allocated", "remaining_on_truck"],
+  "field_order": ["station", "tank", "fuel_type", "supplier", "requested_quantity", "expected_quantity", "received_quantity", "shortage", "order_date", "arrival_date", "scheduled_date", "pre_reading", "post_reading", "document_number", "invoice_number", "invoiced_amount", "paid_amount", "payment_date", "payment_reference", "payment_status", "status", "is_unscheduled", "shipment_schedule", "total_allocated", "remaining_on_truck"],
  "fields": [
   {
    "fieldname": "station",
@@ -144,6 +144,12 @@
       "fieldname": "is_unscheduled",
       "fieldtype": "Check",
       "label": "Unscheduled Shipment"
+    },
+    {
+      "fieldname": "shipment_schedule",
+      "fieldtype": "Link",
+      "label": "Shipment Schedule",
+      "options": "Shipment Schedule"
     },
   {
    "default": "0",
