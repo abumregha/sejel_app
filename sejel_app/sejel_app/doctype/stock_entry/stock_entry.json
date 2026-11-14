@@ -3,7 +3,7 @@
   "creation": "2026-10-18 06:00:00.000000",
   "doctype": "DocType",
   "engine": "InnoDB",
-  "field_order": ["station", "entry_type", "source", "total_amount", "date", "status", "remarks", "details"],
+  "field_order": ["station", "entry_type", "source", "shipment_schedule", "total_amount", "date", "status", "remarks", "details"],
   "fields": [
     {
       "fieldname": "station",
@@ -23,11 +23,16 @@
       "options": "delivery\nrent\nadjustment\ndeposit",
       "reqd": 1
     },
+    {		"fieldname": "source",
+			"fieldtype": "Link",
+			"label": "Source Document",
+			"options": "Delivery"
+		},
     {
-      "fieldname": "source",
-      "fieldtype": "Dynamic Link",
-      "label": "Source Document",
-      "options": "entry_type"
+      "fieldname": "shipment_schedule",
+      "fieldtype": "Link",
+      "label": "Shipment Schedule",
+      "options": "Shipment Schedule"
     },
     {
       "fieldname": "total_amount",
@@ -71,37 +76,37 @@
   "modified_by": "Administrator",
   "module": "Sejel App",
   "name": "Stock Entry",
-  "owner": "Administrator",
-  "permissions": [
-    {
-      "create": 1,
-      "delete": 1,
-      "email": 1,
-      "export": 1,
-      "print": 1,
-      "read": 1,
-      "report": 1,
-      "role": "System Manager",
-      "share": 1,
-      "write": 1
-    },
-    {
-      "create": 1,
-      "read": 1,
-      "write": 1,
-      "role": "Sejel Manager"
-    },
-    {
-      "create": 1,
-      "read": 1,
-      "write": 1,
-      "role": "Sejel Finance"
-    },
-    {
-      "read": 1,
-      "role": "Sejel Supervisor"
-    }
-  ],
+  "owner": "Administrator",	"permissions": [
+		{
+			"create": 1,
+			"delete": 1,
+			"email": 1,
+			"export": 1,
+			"print": 1,
+			"read": 1,
+			"report": 1,
+			"role": "System Manager",
+			"share": 1,
+			"write": 1
+		},
+		{
+			"create": 1,
+			"read": 1,
+			"write": 1,
+			"role": "Sejel Manager"
+		},
+		{
+			"create": 1,
+			"read": 1,
+			"write": 1,
+			"role": "Sejel Finance"
+		},
+		{
+			"read": 1,
+			"role": "Sejel Supervisor"
+		}
+	],
+	"search_fields": "source,shipment_schedule",
   "sort_field": "modified",
   "sort_order": "DESC",
   "states": [],

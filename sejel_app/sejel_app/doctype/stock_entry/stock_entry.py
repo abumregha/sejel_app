@@ -33,7 +33,7 @@ class StockEntry(Document):
 			"Station Deposit",
 			filters={"station": self.station},
 			fields=["name", "balance"],
-			order_by="deposit_date",
+			order_by="invoice_date asc, creation asc",
 		)
 		for dep in deposits:
 			if remaining <= 0:
@@ -56,7 +56,7 @@ class StockEntry(Document):
 			"Station Deposit",
 			filters={"station": self.station},
 			fields=["name", "allocated_amount"],
-			order_by="deposit_date",
+			order_by="invoice_date asc, creation asc",
 		)
 		for dep in deposits:
 			if to_revert <= 0:

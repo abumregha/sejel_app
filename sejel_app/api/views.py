@@ -36,7 +36,7 @@ RESOURCES = {
 	"shift-fuel-summaries": ("Shift Fuel Summary", ["name", "reconciliation", "fuel_type", "liters_sold", "unit_price", "expected_sales", "modified"]),
 	"deliveries": ("Delivery", ["name", "station", "tank", "fuel_type", "supplier", "expected_quantity", "received_quantity", "shortage", "invoice_number", "payment_status", "status", "order_date", "arrival_date", "scheduled_date", "is_unscheduled", "shipment_schedule", "modified"]),
 	"delivery-requests": ("Delivery Request", ["name", "station", "fuel_type", "requested_quantity", "priority", "status", "expected_delivery_date", "modified"]),
-	"station-deposits": ("Station Deposit", ["name", "station", "invoice_number", "invoice_date", "station_account_number", "sales_office", "financial_receipt_number", "fuel_product", "deposit_amount", "allocated_amount", "balance", "reference", "notes", "modified"]),
+	"station-deposits": ("Station Deposit", ["name", "station", "invoice_number", "invoice_date", "station_account_number", "sales_office", "financial_receipt_number", "fuel_product", "deposit_amount", "allocated_amount", "balance", "shipments_count", "reference", "notes", "modified"]),
 	"shipment-schedules": ("Shipment Schedule", ["name", "station", "deposit", "invoice_number", "fuel_type", "supplier", "quantity", "expected_shipping_date", "status", "unit_price", "total_amount", "delivery", "serial_number", "notes", "modified"]),
 	"stock-entries": ("Stock Entry", ["name", "station", "entry_type", "source", "total_amount", "date", "status", "remarks", "modified"]),
 	"tank-readings": ("Tank Reading", ["name", "tank", "reading_level", "reading_type", "recorded_at", "recorded_by", "notes", "modified"]),
