@@ -14,6 +14,27 @@ def _resolve_station(doctype, name):
 	return frappe.db.get_value(doctype, name, "station")
 
 
+def _resolve_report_stations(station=None):
+	"""Resolve stations for reports with isolation: explicit station > bound station.
+
+	Each station is an isolated entity; reports must not mix stations unless
+	explicitly designed to (none currently). Bound users are restricted to their
+	station; unscoped users (admin/manager/finance) operate on the selected station.
+	"""
+	bound = scoped_station()
+	if bound:
+		if station and station != bound:
+			frappe.throw("غير مصرح لك بالوصول إلا لبيانات محطتك", frappe.PermissionError)
+		return [bound]
+	if station:
+		if not frappe.db.exists("Station", station):
+			frappe.throw("المحطة غير موجودة")
+		return [station]
+	# No explicit station and no binding: return empty to avoid accidental cross-station mixing.
+	# Frontend (global station selector) should always provide a station.
+	return []
+
+
 def _scoped_station_list():
 	"""Stations the current user may see (scoped users: just their own)."""
 	station = scoped_station()
@@ -22,12 +43,10 @@ def _scoped_station_list():
 	return frappe.get_all("Station", filters={"status": "active"}, pluck="name")
 
 
-def monthly_report(year, month):
+def monthly_report(year, month, station=None):
 	"""Monthly financial report from Reconciliation (the money source of truth).
 
-	Replaces the previous placeholder version that returned hardcoded zeros —
-	the printed report was blank (client: "double check the printable monthly
-	reports").
+	Station-isolated: reports data for the selected/bound station only (no cross-station mixing).
 	"""
 	year, month = cint(year), cint(month)
 	if not year or not month or month < 1 or month > 12:
@@ -39,13 +58,13 @@ def monthly_report(year, month):
 	else:
 		end = getdate("{}-{:02d}-01".format(year, month + 1))
 
-	stations = _scoped_station_list()
+	stations = _resolve_report_stations(station)
 	if not stations:
 		return {
 			"year": year, "month": month, "total_liters": 0,
 			"total_expected_sales": 0, "total_collected": 0,
 			"total_expenses": 0, "net_cash": 0, "total_shifts": 0,
-			"difference": 0, "stations": [],
+			"difference": 0, "stations": [], "station_required": True,
 		}
 
 	rows = frappe.db.sql(
@@ -130,18 +149,16 @@ def monthly_report(year, month):
 	}
 
 
-def daily_report(date):
+def daily_report(date, station=None):
 	"""Daily report with REAL money numbers from Reconciliation.
 
-	The old version returned placeholder zeros for per-station sales while
-	showing real liters — banned by the dashboard acceptance criteria (§27:
-	"no fake/mock values").
+	Station-isolated: reports data for the selected/bound station only.
 	"""
 	if not date:
 		frappe.throw("Date required")
 	d = getdate(date)
 
-	stations = _scoped_station_list()
+	stations = _resolve_report_stations(station)
 	rows = frappe.db.sql(
 		"""SELECT r.station,
 			COUNT(*) AS shifts,
@@ -351,11 +368,10 @@ def export_station_excel(view="station", name=""):
 	return resp
 
 
-def monthly_balance_report(year, month):
+def monthly_balance_report(year, month, station=None):
 	"""Monthly balance report: deposits, shipment costs, rent, and running balance.
 
-	Combines Station Deposit records with Stock Entry deductions (delivery + rent)
-	to show the prepaid balance position for each station at month end.
+	Station-isolated: reports data for the selected/bound station only.
 	"""
 	year, month = cint(year), cint(month)
 	if not year or not month or month < 1 or month > 12:
@@ -366,9 +382,9 @@ def monthly_balance_report(year, month):
 	start = getdate("{}-{:02d}-01".format(year, month))
 	end = getdate("{}-{:02d}-{:02d}".format(year, month, last_day))
 
-	stations = _scoped_station_list()
+	stations = _resolve_report_stations(station)
 	if not stations:
-		return {"year": year, "month": month, "stations": [], "totals": {}}
+		return {"year": year, "month": month, "stations": [], "totals": {}, "station_required": True}
 
 	station_rows = []
 	totals = {"deposits": 0, "shipment_costs": 0, "rent": 0, "adjustments": 0, "balance": 0}
@@ -577,6 +593,112 @@ def station_total_received(station=None):
 		"station_name": _station_name(station),
 		"total_received": total_received,
 		"by_fuel_type": [{"fuel_type": r.fuel_type, "total": float(r.total or 0)} for r in by_fuel_type],
+	}
+
+
+def daily_statement_report(station=None, year=None, month=None):
+	"""Daily statement for a month (bank-statement style), station-isolated.
+
+	Returns per-day reconciliation aggregates for the selected month with
+	running/cumulative totals (statement view).
+	"""
+	year, month = cint(year), cint(month)
+	if not year or not month or month < 1 or month > 12:
+		frappe.throw("Year and month required")
+
+	import calendar
+	last_day = calendar.monthrange(year, month)[1]
+	start = getdate("{}-{:02d}-01".format(year, month))
+	end = getdate("{}-{:02d}-{:02d}".format(year, month, last_day))
+
+	stations = _resolve_report_stations(station)
+	if not stations:
+		return {
+			"station": None, "station_name": "", "year": year, "month": month,
+			"rows": [], "totals": {}, "station_required": True,
+		}
+	station = stations[0]
+
+	rows = frappe.db.sql(
+		"""SELECT s.date AS day,
+			COUNT(*) AS shifts,
+			COALESCE(SUM(r.total_liters), 0) AS liters,
+			COALESCE(SUM(r.expected_sales), 0) AS expected_sales,
+			COALESCE(SUM(r.total_cash), 0) AS cash,
+			COALESCE(SUM(r.total_vouchers), 0) AS vouchers,
+			COALESCE(SUM(r.total_pos), 0) AS pos,
+			COALESCE(SUM(r.total_collection), 0) AS collected,
+			COALESCE(SUM(r.total_expenses), 0) AS expenses,
+			COALESCE(SUM(r.net_cash), 0) AS net_cash,
+			COALESCE(SUM(r.difference), 0) AS difference
+		FROM `tabReconciliation` r
+		JOIN `tabShift` s ON s.name = r.shift
+		WHERE r.station = %s AND s.date >= %s AND s.date <= %s
+		GROUP BY s.date
+		ORDER BY s.date""",
+		(station, start, end),
+		as_dict=True,
+	)
+
+	out = []
+	run_collected = 0.0
+	run_net = 0.0
+	run_diff = 0.0
+	run_liters = 0.0
+	run_expected = 0.0
+	totals = {
+		"shifts": 0, "liters": 0.0, "expected_sales": 0.0, "cash": 0.0, "vouchers": 0.0,
+		"pos": 0.0, "collected": 0.0, "expenses": 0.0, "net_cash": 0.0, "difference": 0.0,
+	}
+	for r in rows:
+		liters = float(r.liters or 0)
+		expected = float(r.expected_sales or 0)
+		cash = float(r.cash or 0)
+		vouchers = float(r.vouchers or 0)
+		pos = float(r.pos or 0)
+		collected = float(r.collected or 0)
+		expenses = float(r.expenses or 0)
+		net_cash = float(r.net_cash or 0)
+		difference = float(r.difference or 0)
+		run_liters += liters
+		run_expected += expected
+		run_collected += collected
+		run_net += net_cash
+		run_diff += difference
+		out.append({
+			"date": str(r.day),
+			"shifts": int(r.shifts or 0),
+			"liters": liters,
+			"expected_sales": expected,
+			"cash": cash,
+			"vouchers": vouchers,
+			"pos": pos,
+			"collected": collected,
+			"expenses": expenses,
+			"net_cash": net_cash,
+			"difference": difference,
+			"running_collected": run_collected,
+			"running_net_cash": run_net,
+			"running_difference": run_diff,
+		})
+		totals["shifts"] += int(r.shifts or 0)
+		totals["liters"] += liters
+		totals["expected_sales"] += expected
+		totals["cash"] += cash
+		totals["vouchers"] += vouchers
+		totals["pos"] += pos
+		totals["collected"] += collected
+		totals["expenses"] += expenses
+		totals["net_cash"] += net_cash
+		totals["difference"] += difference
+
+	return {
+		"station": station,
+		"station_name": _station_name(station),
+		"year": year,
+		"month": month,
+		"rows": out,
+		"totals": totals,
 	}
 
 

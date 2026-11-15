@@ -433,8 +433,9 @@ def get_dashboard():
 
 @frappe.whitelist()
 def daily_report():
-	"""Delegates to reports.daily_report — real Reconciliation aggregates."""
-	return reports_mod.daily_report(frappe.form_dict.get("date"))
+	"""Delegates to reports.daily_report — station-isolated aggregates."""
+	station = frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
+	return reports_mod.daily_report(frappe.form_dict.get("date"), station)
 
 
 @frappe.whitelist()
@@ -468,9 +469,10 @@ def generate_shifts():
 
 @frappe.whitelist()
 def monthly_report():
-	"""Delegates to reports.monthly_report — real per-station aggregates."""
+	"""Delegates to reports.monthly_report — station-isolated aggregates."""
+	station = frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
 	return reports_mod.monthly_report(
-		frappe.form_dict.get("year"), frappe.form_dict.get("month")
+		frappe.form_dict.get("year"), frappe.form_dict.get("month"), station
 	)
 
 
@@ -768,11 +770,15 @@ def setup_station():
 
 
 @frappe.whitelist()
-def monthly_balance(year, month):
+def monthly_balance(year=None, month=None, station=None, **kwargs):
 	"""Monthly balance report: deposits, shipment costs, rent, running balance.
-	GET /api/reports/balance/?year=YYYY&month=MM
+	GET /api/reports/balance/?year=YYYY&month=MM&station=<id>
+	Station-isolated.
 	"""
-	return reports_mod.monthly_balance_report(year, month)
+	year = year or frappe.form_dict.get("year") or (frappe.request.args.get("year") if getattr(frappe, "request", None) else None)
+	month = month or frappe.form_dict.get("month") or (frappe.request.args.get("month") if getattr(frappe, "request", None) else None)
+	station = station or frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
+	return reports_mod.monthly_balance_report(year, month, station)
 
 
 @frappe.whitelist()
@@ -813,4 +819,15 @@ def monthly_shipments(station=None, year=None, month=None, **kwargs):
 	year = year or frappe.form_dict.get("year") or (frappe.request.args.get("year") if getattr(frappe, "request", None) else None)
 	month = month or frappe.form_dict.get("month") or (frappe.request.args.get("month") if getattr(frappe, "request", None) else None)
 	return reports_mod.monthly_shipments_report(station, year, month)
+
+
+@frappe.whitelist()
+def daily_statement(station=None, year=None, month=None, **kwargs):
+	"""Daily statement for a month (bank-statement style), station-isolated.
+	GET /api/reports/daily-statement/?station=<id>&year=YYYY&month=MM
+	"""
+	station = station or frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
+	year = year or frappe.form_dict.get("year") or (frappe.request.args.get("year") if getattr(frappe, "request", None) else None)
+	month = month or frappe.form_dict.get("month") or (frappe.request.args.get("month") if getattr(frappe, "request", None) else None)
+	return reports_mod.daily_statement_report(station, year, month)
 
