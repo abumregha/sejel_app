@@ -12,28 +12,41 @@ def _day_key(d):
 	return DAY_KEYS[d.weekday()]
 
 
-def generate_shifts_for_date(date=None, emergency=0):
-	"""Create today's (or a given date's) Shift records from Shift Definitions.
-
-	Phase-2 decision: shift generation is automatic from the definitions —
-	plus an **emergency 24h mode** that creates all active definitions for the
-	station regardless of the weekday filter (crisis / manual override day).
+def generate_shifts_for_date(date=None, emergency=0, station=None):
+	"""Create Shift records from Shift Definitions (station-isolated).
 
 	- Skips (station, definition, date) combos that already exist — re-running
 	  is safe and never duplicates.
-	- Scoped users can only generate for their own station.
+	- Bound users can only generate for their own station.
+	- Unbound users must specify a station (global station selector) to avoid
+	  unintended cross-station generation.
 	- Creates shifts in `scheduled` status; activation stays a manual step.
 	"""
 	date = getdate(date) if date else getdate(nowdate())
 	emergency = bool(int(emergency or 0))
 
-	station = scoped_station() or frappe.form_dict.get("station") or None
-	if not station:
-		stations = frappe.get_all("Station", filters={"status": "active"}, pluck="name")
+	bound = scoped_station()
+	req_station = station or frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
+	if bound:
+		if req_station and req_station != bound:
+			frappe.throw(_("غير مصرح لك بالوصول إلا لبيانات محطتك"), frappe.PermissionError)
+		station = bound
 	else:
-		stations = [station]
-		if not frappe.db.exists("Station", station):
-			frappe.throw(_("المحطة غير موجودة"), frappe.DoesNotExistError)
+		station = req_station
+
+	if not station:
+		return {
+			"ok": False,
+			"station_required": True,
+			"date": str(date),
+			"mode": "طارئة (كل التعريفات)" if emergency else "عادية (حسب الأيام)",
+			"created": 0,
+			"skipped": 0,
+		}
+
+	stations = [station]
+	if not frappe.db.exists("Station", station):
+		frappe.throw(_("المحطة غير موجودة"), frappe.DoesNotExistError)
 
 	dkey = _day_key(date)
 	created, skipped = 0, 0

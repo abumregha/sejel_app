@@ -35,14 +35,6 @@ def _resolve_report_stations(station=None):
 	return []
 
 
-def _scoped_station_list():
-	"""Stations the current user may see (scoped users: just their own)."""
-	station = scoped_station()
-	if station:
-		return [station]
-	return frappe.get_all("Station", filters={"status": "active"}, pluck="name")
-
-
 def monthly_report(year, month, station=None):
 	"""Monthly financial report from Reconciliation (the money source of truth).
 
@@ -447,18 +439,11 @@ def monthly_balance_report(year, month, station=None):
 
 
 def station_tank_summary(station=None):
-	"""Total available fuel volume across all tanks for a station.
-
-	Returns per-tank breakdown plus station-level totals per fuel type.
-	"""
-	if not station:
-		station = scoped_station()
-	if not station:
-		st = frappe.get_all("Station", filters={"status": "active"}, limit=1, pluck="name")
-		if st:
-			station = st[0]
-	if not station:
-		frappe.throw("Station required")
+	"""Total available fuel volume across all tanks for a station (station-isolated)."""
+	stations = _resolve_report_stations(station)
+	if not stations:
+		return {"station": None, "station_name": "", "tanks": [], "fuel_type_totals": [], "grand_total_current": 0, "grand_total_capacity": 0, "station_required": True}
+	station = stations[0]
 
 	tanks = frappe.get_all(
 		"Tank",
@@ -487,19 +472,11 @@ def station_tank_summary(station=None):
 
 
 def delivery_print_report(station=None, start_date=None, end_date=None):
-	"""Printable report of all delivered shipments for the marketing company.
-
-	Shows: invoice number, actual delivery date, quantity received, tank.
-	Flags extra shipments as "مرحلة" (transit) and undelivered as "undelivered".
-	"""
-	if not station:
-		station = scoped_station()
-	if not station:
-		st = frappe.get_all("Station", filters={"status": "active"}, limit=1, pluck="name")
-		if st:
-			station = st[0]
-	if not station:
-		frappe.throw("Station required")
+	"""Printable report of delivered shipments for a station (station-isolated)."""
+	stations = _resolve_report_stations(station)
+	if not stations:
+		return {"station": None, "station_name": "", "start_date": start_date, "end_date": end_date, "deliveries": [], "station_required": True, "total_delivered": 0, "total_undelivered": 0, "total_transit": 0, "total_quantity_received": 0}
+	station = stations[0]
 
 	filters = {"station": station, "status": ["in", ["received", "undelivered", "transit"]]}
 	if start_date:
@@ -558,19 +535,11 @@ def delivery_print_report(station=None, start_date=None, end_date=None):
 
 
 def station_total_received(station=None):
-	"""Total received fuel quantity tracked separately from tank-level readings.
-
-	For late deliveries where workers can't measure accurately, this tracks
-	the total received quantity without requiring pre/post tank readings.
-	"""
-	if not station:
-		station = scoped_station()
-	if not station:
-		st = frappe.get_all("Station", filters={"status": "active"}, limit=1, pluck="name")
-		if st:
-			station = st[0]
-	if not station:
-		frappe.throw("Station required")
+	"""Total received fuel quantity for a station (station-isolated)."""
+	stations = _resolve_report_stations(station)
+	if not stations:
+		return {"station": None, "station_name": "", "total_received": 0, "by_fuel_type": [], "station_required": True}
+	station = stations[0]
 
 	received = frappe.db.sql(
 		"""SELECT COALESCE(SUM(received_quantity), 0) FROM `tabDelivery`
@@ -703,19 +672,20 @@ def daily_statement_report(station=None, year=None, month=None):
 
 
 def monthly_shipments_report(station=None, year=None, month=None):
-	"""Monthly shipment report for a station.
-
-	Shows scheduled shipments and deliveries, tracking delivered, undelivered,
-	and transit/extra shipments for marketing company reconciliations.
-	"""
-	if not station:
-		station = scoped_station()
-	if not station:
-		st = frappe.get_all("Station", filters={"status": "active"}, limit=1, pluck="name")
-		if st:
-			station = st[0]
-	if not station:
-		frappe.throw("Station required")
+	"""Monthly shipment report for a station (station-isolated)."""
+	stations = _resolve_report_stations(station)
+	if not stations:
+		from frappe.utils import now_datetime
+		now = now_datetime()
+		year = cint(year) or now.year
+		month = cint(month) or now.month
+		return {
+			"station": None, "station_name": "", "year": year, "month": month,
+			"shipments": [], "station_required": True,
+			"total_scheduled": 0, "total_delivered": 0, "total_undelivered": 0,
+			"total_transit": 0, "total_quantity_received": 0,
+		}
+	station = stations[0]
 
 	from frappe.utils import now_datetime
 	import calendar

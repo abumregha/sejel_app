@@ -83,9 +83,10 @@ def _fuel_prices(date):
 
 @frappe.whitelist()
 def dashboard_station():
-	"""GET /api/dashboard-station/?station=&date= — full station payload.
+	"""GET /api/dashboard-station/?station=&date= — full station payload (station-isolated).
 
-	No station param + unbound user => aggregated multi-station dashboard.
+	Unbound users must select a station (global station selector) to avoid mixing
+	data/calculations across stations.
 	"""
 	frappe.only_for(["System Manager", "Sejel Manager", "Sejel Finance", "Sejel Supervisor"])
 
@@ -98,7 +99,14 @@ def dashboard_station():
 			frappe.throw(_("المحطة غير موجودة"), DoesNotExistError)
 		payload = _single_station_payload(station_id, date, role)
 	else:
-		payload = _aggregate_payload(date, role)
+		# No station context: require selection instead of aggregating all stations
+		payload = {
+			"mode": "station_required",
+			"station_required": True,
+			"stations": [],
+			"alerts": [],
+			"date": date,
+		}
 
 	payload["meta"] = {
 		"role": role,

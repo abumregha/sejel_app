@@ -414,16 +414,29 @@ def ensure_day_close():
 
 @frappe.whitelist()
 def get_dashboard():
-	stations = frappe.get_all("Station", filters={"status": "active"}, fields=["name"])
-	total_stations = len(stations)
-	total_tanks = frappe.db.count("Tank")
-	open_shifts = frappe.db.count("Shift", {"status": ["in", ["open", "in_progress"]]})
-	pending_deliveries = frappe.db.count("Delivery Request", {"status": "pending"})
+	"""Station-scoped dashboard summary (legacy endpoint)."""
+	bound = scoped_station()
+	station = frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
+	if bound:
+		if station and station != bound:
+			frappe.throw("غير مصرح لك بالوصول إلا لبيانات محطتك", frappe.PermissionError)
+		station = bound
+	elif not station:
+		# No station context: avoid cross-station aggregation
+		return {"station_required": True, "total_stations": 0, "total_tanks": 0, "open_shifts": 0, "pending_deliveries": 0, "low_tanks": 0}
+	if not frappe.db.exists("Station", station):
+		frappe.throw("المحطة غير موجودة")
+
+	total_tanks = frappe.db.count("Tank", {"station": station})
+	open_shifts = frappe.db.count("Shift", {"station": station, "status": ["in", ["open", "in_progress"]]})
+	pending_deliveries = frappe.db.count("Delivery Request", {"station": station, "status": "pending"})
 	low_tanks = frappe.db.sql(
-		"""SELECT COUNT(*) FROM tabTank WHERE current_level < capacity * 0.2""",
+		"""SELECT COUNT(*) FROM tabTank WHERE station = %s AND current_level < capacity * 0.2""",
+		(station,),
 	)[0][0]
 	return {
-		"total_stations": total_stations,
+		"station": station,
+		"total_stations": 1,
 		"total_tanks": total_tanks,
 		"open_shifts": open_shifts,
 		"pending_deliveries": pending_deliveries,
@@ -449,11 +462,7 @@ def export_station_excel_endpoint():
 
 @frappe.whitelist()
 def generate_shifts():
-	"""POST /api/generate-shifts/ — auto-create today's shifts from definitions.
-
-	Body/query: date (optional), emergency (0/1 — ignores the weekday filter),
-	station (optional; scoped users are always pinned to their own).
-	"""
+	"""POST /api/generate-shifts/ — auto-create shifts from definitions (station-isolated)."""
 	from .shift_gen import generate_shifts_for_date
 	body = {}
 	try:
@@ -461,9 +470,11 @@ def generate_shifts():
 		body = _json.loads(frappe.request.data or "{}")
 	except Exception:
 		pass
+	station = body.get("station") or frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
 	return generate_shifts_for_date(
 		body.get("date") or frappe.form_dict.get("date"),
 		body.get("emergency") if "emergency" in body else frappe.form_dict.get("emergency"),
+		station=station,
 	)
 
 
@@ -478,72 +489,76 @@ def monthly_report():
 
 @frappe.whitelist()
 def daily_sales():
-	"""Site-wide cash/coupon/e-payment totals for one date, scoped to the
-	caller's stations.
-
-	Every aggregate here ran as raw SQL with no station filter (round 4,
-	2026-10-03): a supervisor bound to one station could read the whole
-	company's cash, and before the guest flag was removed, so could an
-	unauthenticated visitor.
-	"""
-	date = frappe.form_dict.get("date")
+	"""Daily cash/coupon/e-payment totals for one date (station-isolated)."""
+	date = frappe.form_dict.get("date") or (frappe.request.args.get("date") if getattr(frappe, "request", None) else None)
 	if not date:
 		frappe.throw("Date required")
 
-	mine = scoped_station()
-	stations = [mine] if mine else frappe.get_all("Station", filters={"status": "active"}, pluck="name")
-	if not stations:
+	bound = scoped_station()
+	station = frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
+	if bound:
+		if station and station != bound:
+			frappe.throw("غير مصرح لك بالوصول إلا لبيانات محطتك", frappe.PermissionError)
+		station = bound
+	elif not station:
 		return {
+			"station_required": True,
+			"station": None,
+			"station_name": "",
 			"cash_sales": 0, "coupon_sales": 0, "coupon_details": [],
 			"epayment_sales": 0, "total_collection": 0, "total_expenses": 0,
 			"net_income": 0, "stations": [],
 		}
+	if not frappe.db.exists("Station", station):
+		frappe.throw("المحطة غير موجودة")
 
 	cash_total = frappe.db.sql(
 		"""SELECT COALESCE(SUM(c.amount), 0) FROM `tabCash Collection` c
 		JOIN `tabShift` s ON s.name = c.shift
-		WHERE DATE(c.creation) = %s AND s.station IN %s""",
-		(date, tuple(stations)),
+		WHERE DATE(c.creation) = %s AND s.station = %s""",
+		(date, station),
 	)[0][0] or 0
 
 	coupon_rows = frappe.db.sql(
 		"""SELECT v.category, COUNT(*) as cnt, SUM(v.total_value) as total
 		FROM `tabVoucher` v JOIN `tabShift` s ON s.name = v.shift
-		WHERE DATE(v.creation) = %s AND s.station IN %s GROUP BY v.category""",
-		(date, tuple(stations)),
+		WHERE DATE(v.creation) = %s AND s.station = %s GROUP BY v.category""",
+		(date, station),
 		as_dict=True,
 	)
 
 	coupon_details = []
 	for row in coupon_rows:
-		cat_name = frappe.db.get_value("Voucher Category", row.category, "category_name") or row.category
 		val = frappe.db.get_value("Voucher Category", row.category, "value") or 0
 		coupon_details.append({
-			"category": int(val) if val else cat_name,
+			"category": int(val) if val else (frappe.db.get_value("Voucher Category", row.category, "category_name") or row.category),
 			"count": row.cnt,
 			"total": row.total or 0,
 		})
-	coupon_details.sort(key=lambda x: x.get("category", 0))
+	coupon_details.sort(key=lambda x: x.get("category", 0) if isinstance(x.get("category"), (int,float)) else 0)
 
 	coupon_total = sum(c["total"] for c in coupon_details)
 
 	epayment_total = frappe.db.sql(
 		"""SELECT COALESCE(SUM(p.total_amount), 0) FROM `tabPOS Record` p
 		JOIN `tabShift` s ON s.name = p.shift
-		WHERE DATE(p.creation) = %s AND s.station IN %s""",
-		(date, tuple(stations)),
+		WHERE DATE(p.creation) = %s AND s.station = %s""",
+		(date, station),
 	)[0][0] or 0
 
 	expense_total = frappe.db.sql(
 		"""SELECT COALESCE(SUM(amount), 0) FROM `tabExpense`
-		WHERE DATE(creation) = %s AND station IN %s""",
-		(date, tuple(stations)),
+		WHERE DATE(creation) = %s AND station = %s""",
+		(date, station),
 	)[0][0] or 0
 
 	total_collection = cash_total + coupon_total + epayment_total
 	net_income = total_collection - expense_total
+	station_name = frappe.db.get_value("Station", station, "station_name") or station
 
 	return {
+		"station": station,
+		"station_name": station_name,
 		"cash_sales": cash_total,
 		"coupon_sales": coupon_total,
 		"coupon_details": coupon_details,
@@ -551,10 +566,12 @@ def daily_sales():
 		"total_collection": total_collection,
 		"total_expenses": expense_total,
 		"net_income": net_income,
-		"stations": [],
+		"stations": [{
+			"id": station, "name": station_name,
+			"cash": cash_total, "coupons": coupon_total,
+			"epayment": epayment_total, "total": total_collection,
+		}],
 	}
-
-
 # ── Station Setup Wizard ─────────────────────────────────────
 
 def _setup_station_impl(body):
