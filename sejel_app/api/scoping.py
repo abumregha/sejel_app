@@ -42,6 +42,13 @@ def _names(doctype, field, value):
 SHIFT_CHILD_DOCTYPES = {"Meter Reading", "Cash Collection", "Voucher", "POS Record"}
 
 
+# Doctypes whose categories/options should include global (unassigned) rows
+# when listed in a station context. Expense categories can be shared/global
+# (station is null/empty) or station-specific; scoping to one station must not
+# hide the shared ones.
+STATION_OR_GLOBAL_DOCTYPES = {"Expense Category"}
+
+
 def explicit_station_filter(doctype, station):
 	"""Translate an explicit `?station=` into filters the doctype can honour.
 
@@ -52,6 +59,8 @@ def explicit_station_filter(doctype, station):
 		return None
 	if doctype == "Station":
 		return {"name": station}
+	if doctype in STATION_OR_GLOBAL_DOCTYPES:
+		return {"_station_or_global": station}
 	if doctype in DIRECT_STATION_DOCTYPES:
 		return {"station": station}
 	if doctype in SHIFT_CHILD_DOCTYPES:
@@ -82,6 +91,10 @@ def apply_to_filters(doctype, filters):
 	if doctype == "Station":
 		# the station IS the document — scope on its name
 		filters["name"] = station
+	elif doctype in STATION_OR_GLOBAL_DOCTYPES:
+		# Bound to one station but shared/global (unassigned) rows must remain visible.
+		filters.pop("station", None)
+		filters["_station_or_global"] = station
 	elif doctype in DIRECT_STATION_DOCTYPES:
 		filters["station"] = station
 	elif doctype in ("Meter Reading", "Cash Collection", "Voucher", "POS Record"):

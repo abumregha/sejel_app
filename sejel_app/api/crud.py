@@ -20,6 +20,19 @@ def get_list(doctype, filters=None, fields=None, limit_page_length=0, order_by=N
 	if not order_by:
 		order_by = "modified desc"
 
+	filters = dict(filters or {})
+	or_filters = None
+	# Station-scoped listing that must also include global (unassigned) rows,
+	# e.g. shared Expense Categories (station is null/empty) alongside the
+	# selected station's own categories.
+	station_or_global = filters.pop("_station_or_global", None)
+	if station_or_global:
+		or_filters = [
+			{"station": station_or_global},
+			{"station": ["is", "not set"]},
+			{"station": ""},
+		]
+
 	# Reference data (fuel types, prices, categories, companies) is global and
 	# must be readable by every authenticated user — the SPA loads it for form
 	# options and the dashboard reads prices server-side. get_list would apply
@@ -27,15 +40,24 @@ def get_list(doctype, filters=None, fields=None, limit_page_length=0, order_by=N
 	from .scoping import GLOBAL_DOCTYPES
 	getter = frappe.get_all if doctype in GLOBAL_DOCTYPES else frappe.get_list
 
-	result = getter(
-		doctype,
+	query_args = dict(
 		filters=filters or {},
 		fields=fields or ["name", "modified"],
 		limit_page_length=limit_page_length,
 		order_by=order_by,
 		start=offset,
 	)
-	total = frappe.db.count(doctype, filters=filters or {})
+	if or_filters:
+		query_args["or_filters"] = or_filters
+
+	result = getter(doctype, **query_args)
+	if or_filters:
+		try:
+			total = len(getter(doctype, filters=filters or {}, fields=["name"], or_filters=or_filters, limit_page_length=0))
+		except Exception:
+			total = len(result)
+	else:
+		total = frappe.db.count(doctype, filters=filters or {})
 	return {"results": result, "total": total}
 
 
