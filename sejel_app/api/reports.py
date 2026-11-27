@@ -2,6 +2,7 @@ import frappe
 from frappe.utils import getdate, cint
 
 from .scoping import scoped_station
+from .shipments import COMPANY_ROLES, _require_roles
 
 
 def _station_name(station):
@@ -344,12 +345,6 @@ def export_station_excel(view="station", name=""):
 		sheet("الخزانات", ["الخزان", "نوع الوقود", "السعة", "الحالي", "النسبة %"],
 			[[t.tank_name or t.name, t.fuel_type, float(t.capacity or 0), float(t.current_level or 0),
 			  round((t.current_level or 0) / t.capacity * 100, 1) if t.capacity else 0] for t in tanks])
-		deliveries = frappe.get_all("Delivery", filters={"station": name},
-			fields=["order_date", "supplier", "fuel_type", "expected_quantity", "received_quantity", "shortage", "status"],
-			order_by="order_date desc")
-		sheet("الشحنات", ["التاريخ", "المورد", "النوع", "المتوقع", "المستلم", "النقص", "الحالة"],
-			[[str(d.order_date or ""), d.supplier or "", d.fuel_type, float(d.expected_quantity or 0),
-			  float(d.received_quantity or 0), float(d.shortage or 0), d.status] for d in deliveries])
 
 	buf = io.BytesIO()
 	wb.remove(wb.active)  # drop the default sheet
@@ -361,10 +356,11 @@ def export_station_excel(view="station", name=""):
 
 
 def monthly_balance_report(year, month, station=None):
-	"""Monthly balance report: deposits, shipment costs, rent, and running balance.
+	"""Company-only: deposits minus shipment costs. Contains money fields.
 
 	Station-isolated: reports data for the selected/bound station only.
 	"""
+	_require_roles(COMPANY_ROLES)
 	year, month = cint(year), cint(month)
 	if not year or not month or month < 1 or month > 12:
 		frappe.throw("Year and month required")
@@ -393,19 +389,23 @@ def monthly_balance_report(year, month, station=None):
 		)
 		total_deposits = sum(float(d.deposit_amount or 0) for d in deposits)
 
-		stock_entries = frappe.get_all(
-			"Stock Entry",
+		# New shipment ledger: cost = invoiced_qty × unit_price on deposit-linked
+		# Shipments. The old Stock Entry (rent/adjustment) ledger was removed.
+		shipments = frappe.get_all(
+			"Shipment",
 			filters=[
 				["station", "=", station],
-				["date", ">=", str(start)],
-				["date", "<=", str(end)],
-				["status", "=", "submitted"],
+				["deposit", "!=", ""],
+				["shipment_date", ">=", str(start)],
+				["shipment_date", "<=", str(end)],
 			],
-			fields=["entry_type", "total_amount"],
+			fields=["invoiced_qty", "unit_price"],
 		)
-		shipment_costs = sum(float(e.total_amount or 0) for e in stock_entries if e.entry_type == "delivery")
-		rent = sum(float(e.total_amount or 0) for e in stock_entries if e.entry_type == "rent")
-		adjustments = sum(float(e.total_amount or 0) for e in stock_entries if e.entry_type == "adjustment")
+		shipment_costs = sum(
+			float(s.invoiced_qty or 0) * float(s.unit_price or 0) for s in shipments
+		)
+		rent = 0
+		adjustments = 0
 
 		total_deductions = shipment_costs + rent + adjustments
 		running_balance = total_deposits - total_deductions
@@ -468,100 +468,6 @@ def station_tank_summary(station=None):
 		"fuel_type_totals": list(fuel_type_totals.values()),
 		"grand_total_current": sum(float(t.current_level or 0) for t in tanks),
 		"grand_total_capacity": sum(float(t.capacity or 0) for t in tanks),
-	}
-
-
-def delivery_print_report(station=None, start_date=None, end_date=None):
-	"""Printable report of delivered shipments for a station (station-isolated)."""
-	stations = _resolve_report_stations(station)
-	if not stations:
-		return {"station": None, "station_name": "", "start_date": start_date, "end_date": end_date, "deliveries": [], "station_required": True, "total_delivered": 0, "total_undelivered": 0, "total_transit": 0, "total_quantity_received": 0}
-	station = stations[0]
-
-	filters = {"station": station, "status": ["in", ["received", "undelivered", "transit"]]}
-	if start_date:
-		filters["arrival_date"] = [">=", start_date]
-	if end_date:
-		filters["arrival_date"] = ["<=", end_date]
-
-	deliveries = frappe.get_all(
-		"Delivery",
-		filters=filters,
-		fields=["name", "invoice_number", "arrival_date", "received_quantity",
-			"expected_quantity", "fuel_type", "tank", "is_unscheduled",
-			"status", "order_date", "scheduled_date"],
-		order_by="arrival_date desc",
-	)
-
-	tank_names = {}
-	for d in deliveries:
-		if d.tank and d.tank not in tank_names:
-			tank_names[d.tank] = frappe.db.get_value("Tank", d.tank, "tank_name") or d.tank
-
-	rows = []
-	for d in deliveries:
-		flag = ""
-		if d.is_unscheduled:
-			flag = "مرحلة"
-		elif d.status == "undelivered":
-			flag = "undelivered"
-		elif d.status == "transit":
-			flag = "transit"
-
-		rows.append({
-			"invoice_number": d.invoice_number or "—",
-			"delivery_date": str(d.arrival_date or "—"),
-			"order_date": str(d.order_date or "—"),
-			"scheduled_date": str(d.scheduled_date or "—"),
-			"fuel_type": d.fuel_type or "—",
-			"tank": tank_names.get(d.tank, d.tank or "—"),
-			"expected_quantity": float(d.expected_quantity or 0),
-			"received_quantity": float(d.received_quantity or 0),
-			"flag": flag,
-			"status": d.status,
-		})
-
-	return {
-		"station": station,
-		"station_name": _station_name(station),
-		"start_date": start_date,
-		"end_date": end_date,
-		"total_delivered": sum(1 for d in deliveries if d.status == "received"),
-		"total_undelivered": sum(1 for d in deliveries if d.status == "undelivered"),
-		"total_transit": sum(1 for d in deliveries if d.status == "transit"),
-		"total_quantity_received": sum(float(d.received_quantity or 0) for d in deliveries),
-		"deliveries": rows,
-	}
-
-
-def station_total_received(station=None):
-	"""Total received fuel quantity for a station (station-isolated)."""
-	stations = _resolve_report_stations(station)
-	if not stations:
-		return {"station": None, "station_name": "", "total_received": 0, "by_fuel_type": [], "station_required": True}
-	station = stations[0]
-
-	received = frappe.db.sql(
-		"""SELECT COALESCE(SUM(received_quantity), 0) FROM `tabDelivery`
-		WHERE station = %s AND status = 'received' AND docstatus = 1""",
-		(station,),
-	)
-	total_received = received[0][0] if received else 0
-
-	by_fuel_type = frappe.db.sql(
-		"""SELECT fuel_type, COALESCE(SUM(received_quantity), 0) AS total
-		FROM `tabDelivery`
-		WHERE station = %s AND status = 'received' AND docstatus = 1
-		GROUP BY fuel_type""",
-		(station,),
-		as_dict=True,
-	)
-
-	return {
-		"station": station,
-		"station_name": _station_name(station),
-		"total_received": total_received,
-		"by_fuel_type": [{"fuel_type": r.fuel_type, "total": float(r.total or 0)} for r in by_fuel_type],
 	}
 
 
@@ -668,134 +574,6 @@ def daily_statement_report(station=None, year=None, month=None):
 		"month": month,
 		"rows": out,
 		"totals": totals,
-	}
-
-
-def monthly_shipments_report(station=None, year=None, month=None):
-	"""Monthly shipment report for a station (station-isolated)."""
-	stations = _resolve_report_stations(station)
-	if not stations:
-		from frappe.utils import now_datetime
-		now = now_datetime()
-		year = cint(year) or now.year
-		month = cint(month) or now.month
-		return {
-			"station": None, "station_name": "", "year": year, "month": month,
-			"shipments": [], "station_required": True,
-			"total_scheduled": 0, "total_delivered": 0, "total_undelivered": 0,
-			"total_transit": 0, "total_quantity_received": 0,
-		}
-	station = stations[0]
-
-	from frappe.utils import now_datetime
-	import calendar
-	now = now_datetime()
-	year = cint(year) or now.year
-	month = cint(month) or now.month
-
-	last_day = calendar.monthrange(year, month)[1]
-	start = getdate("{}-{:02d}-01".format(year, month))
-	end = getdate("{}-{:02d}-{:02d}".format(year, month, last_day))
-
-	schedules = frappe.get_all(
-		"Shipment Schedule",
-		filters=[
-			["station", "=", station],
-			["expected_shipping_date", ">=", str(start)],
-			["expected_shipping_date", "<=", str(end)],
-		],
-		fields=[
-			"name", "invoice_number", "expected_shipping_date", "fuel_type",
-			"quantity", "status", "delivery", "unit_price", "total_amount", "serial_number",
-		],
-		order_by="expected_shipping_date asc",
-	)
-
-	deliveries = frappe.get_all(
-		"Delivery",
-		filters=[
-			["station", "=", station],
-			["order_date", ">=", str(start)],
-			["order_date", "<=", str(end)],
-		],
-		fields=[
-			"name", "invoice_number", "arrival_date", "order_date", "scheduled_date",
-			"fuel_type", "tank", "expected_quantity", "received_quantity",
-			"status", "is_unscheduled",
-		],
-		order_by="order_date asc",
-	)
-
-	tank_names = {}
-	for d in deliveries:
-		if d.tank and d.tank not in tank_names:
-			tank_names[d.tank] = frappe.db.get_value("Tank", d.tank, "tank_name") or d.tank
-
-	delivery_by_name = {d.name: d for d in deliveries}
-	matched_delivery_names = set()
-
-	rows = []
-	for s in schedules:
-		deliv = delivery_by_name.get(s.delivery) if s.delivery else None
-		if deliv:
-			matched_delivery_names.add(deliv.name)
-
-		flag = ""
-		if s.status == "undelivered":
-			flag = "undelivered"
-		elif s.status == "transit":
-			flag = "transit"
-		elif deliv and deliv.is_unscheduled:
-			flag = "مرحلة"
-
-		delivery_date = str(deliv.arrival_date) if deliv and deliv.arrival_date else ("—" if s.status != "delivered" else str(s.expected_shipping_date))
-		tank = tank_names.get(deliv.tank, deliv.tank or "—") if deliv else "—"
-		recv_qty = float(deliv.received_quantity or 0) if deliv else (float(s.quantity or 0) if s.status == "delivered" else 0)
-
-		rows.append({
-			"invoice_number": s.invoice_number or "—",
-			"scheduled_date": str(s.expected_shipping_date or "—"),
-			"delivery_date": delivery_date,
-			"fuel_type": s.fuel_type or "—",
-			"tank": tank,
-			"expected_quantity": float(s.quantity or 0),
-			"received_quantity": recv_qty,
-			"status": s.status,
-			"flag": flag,
-		})
-
-	for d in deliveries:
-		if d.name not in matched_delivery_names:
-			flag = "مرحلة" if d.is_unscheduled else ("undelivered" if d.status == "undelivered" else ("transit" if d.status == "transit" else ""))
-			rows.append({
-				"invoice_number": d.invoice_number or "—",
-				"scheduled_date": str(d.scheduled_date or d.order_date or "—"),
-				"delivery_date": str(d.arrival_date or "—"),
-				"fuel_type": d.fuel_type or "—",
-				"tank": tank_names.get(d.tank, d.tank or "—"),
-				"expected_quantity": float(d.expected_quantity or 0),
-				"received_quantity": float(d.received_quantity or 0),
-				"status": d.status,
-				"flag": flag,
-			})
-
-	total_sched = len(rows)
-	total_deliv = sum(1 for r in rows if r["status"] in ("delivered", "received"))
-	total_undeliv = sum(1 for r in rows if r["status"] == "undelivered" or r["flag"] == "undelivered")
-	total_transit = sum(1 for r in rows if r["status"] == "transit" or r["flag"] in ("transit", "مرحلة"))
-	total_qty = sum(r["received_quantity"] for r in rows)
-
-	return {
-		"station": station,
-		"station_name": _station_name(station),
-		"year": year,
-		"month": month,
-		"total_scheduled": total_sched,
-		"total_delivered": total_deliv,
-		"total_undelivered": total_undeliv,
-		"total_transit": total_transit,
-		"total_quantity_received": total_qty,
-		"shipments": rows,
 	}
 
 

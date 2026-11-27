@@ -4,6 +4,7 @@ from frappe import _
 from .crud import get_list, get_doc, create_doc, update_doc, delete_doc
 from .scoping import apply_to_filters, check_station, check_station_payload, explicit_station_filter, scoped_station
 from . import reports as reports_mod
+from . import shipments as shipments_mod
 
 # Frappe internal params to strip from filters
 SKIP_PARAMS = {"cmd", "resource", "user", "sid", "device", "type"}
@@ -34,15 +35,12 @@ RESOURCES = {
 	"voucher-settlements": ("Voucher Settlement", ["name", "station", "submission_date", "total_value", "total_count", "denom_5", "denom_6", "denom_7", "denom_8", "status", "paid_amount", "modified"]),
 	"reconciliations": ("Reconciliation", ["name", "shift", "station", "total_liters", "expected_sales", "total_cash", "total_vouchers", "total_pos", "total_collection", "total_expenses", "net_cash", "difference", "difference_type", "status", "modified"]),
 	"shift-fuel-summaries": ("Shift Fuel Summary", ["name", "reconciliation", "fuel_type", "liters_sold", "unit_price", "expected_sales", "modified"]),
-	"deliveries": ("Delivery", ["name", "station", "tank", "fuel_type", "supplier", "expected_quantity", "received_quantity", "shortage", "invoice_number", "payment_status", "status", "order_date", "arrival_date", "scheduled_date", "is_unscheduled", "shipment_schedule", "modified"]),
 	"delivery-requests": ("Delivery Request", ["name", "station", "fuel_type", "requested_quantity", "priority", "status", "expected_delivery_date", "modified"]),
-	"station-deposits": ("Station Deposit", ["name", "station", "invoice_number", "invoice_date", "station_account_number", "sales_office", "financial_receipt_number", "fuel_product", "deposit_amount", "allocated_amount", "balance", "shipments_count", "reference", "notes", "modified"]),
-	"shipment-schedules": ("Shipment Schedule", ["name", "station", "deposit", "invoice_number", "fuel_type", "supplier", "quantity", "expected_shipping_date", "status", "unit_price", "total_amount", "delivery", "serial_number", "notes", "modified"]),
-	"stock-entries": ("Stock Entry", ["name", "station", "entry_type", "source", "total_amount", "date", "status", "remarks", "modified"]),
+	"station-deposits": ("Station Deposit", ["name", "station", "invoice_number", "invoice_date", "station_account_number", "sales_office", "financial_receipt_number", "fuel_product", "deposit_amount", "shipments_count", "reference", "notes", "modified"]),
+	"shipments": ("Shipment", ["name", "station", "fuel_type", "shipment_date", "invoice_number", "manual_invoice_number", "sales_invoice_number", "invoiced_qty", "status", "invoice_status", "modified"]),
 	"tank-readings": ("Tank Reading", ["name", "tank", "reading_level", "reading_type", "recorded_at", "recorded_by", "notes", "modified"]),
 	"tank-transfers": ("Tank Transfer", ["name", "station", "from_tank", "to_tank", "fuel_type", "quantity", "reason", "status", "transfer_date", "modified"]),
 	"fuel-reconciliations": ("Fuel Reconciliation", ["name", "tank", "station", "date", "received_quantity", "transferred_in", "transferred_out", "sold_quantity", "theoretical_level", "actual_level", "variance", "variance_type", "status", "modified"]),
-	"shortage-claims": ("Shortage Claim", ["name", "delivery", "shortage_amount", "notes", "status", "claim_date", "settlement_date", "modified"]),
 	"voucher-categories": ("Voucher Category", ["name", "category_name", "value", "is_active", "modified"]),
 	"users": ("User", ["name", "username", "first_name", "last_name", "email", "enabled", "sejel_station", "modified"]),
 }
@@ -210,33 +208,6 @@ def _update_user(name, data):
 	return doc
 
 
-@frappe.whitelist()
-def _enrich_shortage_claims(rows):
-	"""Shortage claims showed NaN and blank columns because the screens read
-	fields the list endpoint never returned (QA-20). Return the human-facing
-	values the operator needs rather than raw document hashes."""
-	if not rows:
-		return
-	delivery_ids = {r.get("delivery") for r in rows if r.get("delivery")}
-	deliveries = {}
-	if delivery_ids:
-		for d in frappe.get_all(
-			"Delivery",
-			filters={"name": ["in", list(delivery_ids)]},
-			fields=["name", "station", "invoice_number"],
-		):
-			deliveries[d.name] = d
-	station_names = {}
-	for name in {d.station for d in deliveries.values() if d.station}:
-		station_names[name] = frappe.db.get_value("Station", name, "station_name") or name
-	for r in rows:
-		d = deliveries.get(r.get("delivery"))
-		r["station_name"] = station_names.get(d.station) if d else None
-		r["claimed_quantity"] = r.get("shortage_amount")
-		r["delivery_id_display"] = (d.invoice_number if d else None) or r.get("delivery")
-		r["description"] = r.get("notes")
-
-
 def _enrich_fuel_reconciliations(rows):
 	"""«تسوية الوقود» read station_name / tank_name but the endpoint returned
 	only the raw link codes, so both columns rendered empty (QA-23)."""
@@ -271,7 +242,6 @@ def _enrich_meters(rows):
 
 
 LIST_ENRICHERS = {
-	"shortage-claims": _enrich_shortage_claims,
 	"fuel-reconciliations": _enrich_fuel_reconciliations,
 	"meters": _enrich_meters,
 }
@@ -305,6 +275,8 @@ def crud_list(**kwargs):
 		body = _get_body()
 		if resource == "users":
 			return _create_user(body)
+		if resource == "shipments":
+			return shipments_mod.create(body)
 		# reads guard the document that exists; this guards the one being made
 		check_station_payload(doctype, body)
 		return create_doc(doctype, body)
@@ -320,6 +292,8 @@ def crud_detail(**kwargs):
 
 	if frappe.request.method == "GET":
 		check_station(doctype, name)
+		if resource == "shipments":
+			return shipments_mod.get_detail(name)
 		out = get_doc(doctype, name)
 		if resource == "users":
 			_decorate_users([out])
@@ -332,6 +306,8 @@ def crud_detail(**kwargs):
 		check_station_payload(doctype, body)  # may not move a doc into another station
 		if resource == "users":
 			return _update_user(name, body)
+		if resource == "shipments":
+			return shipments_mod.update(name, body)
 		return update_doc(doctype, name, body)
 	elif frappe.request.method == "DELETE":
 		check_station(doctype, name)
@@ -805,37 +781,6 @@ def tank_summary(station=None, **kwargs):
 	"""
 	station = station or frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
 	return reports_mod.station_tank_summary(station)
-
-
-@frappe.whitelist()
-def delivery_print(station=None, start_date=None, end_date=None, **kwargs):
-	"""Printable delivery report for the marketing company.
-	GET /api/delivery-print/?station=<id>&start_date=YYYY-MM-DD&end_date=YYYY-MM-DD
-	"""
-	station = station or frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
-	start_date = start_date or frappe.form_dict.get("start_date") or (frappe.request.args.get("start_date") if getattr(frappe, "request", None) else None)
-	end_date = end_date or frappe.form_dict.get("end_date") or (frappe.request.args.get("end_date") if getattr(frappe, "request", None) else None)
-	return reports_mod.delivery_print_report(station, start_date, end_date)
-
-
-@frappe.whitelist()
-def total_received(station=None, **kwargs):
-	"""Total received fuel quantity tracked separately from tank readings.
-	GET /api/total-received/?station=<id>
-	"""
-	station = station or frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
-	return reports_mod.station_total_received(station)
-
-
-@frappe.whitelist()
-def monthly_shipments(station=None, year=None, month=None, **kwargs):
-	"""Monthly shipment report for marketing company reconciliations.
-	GET /api/reports/monthly-shipments/?station=<id>&year=YYYY&month=MM
-	"""
-	station = station or frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
-	year = year or frappe.form_dict.get("year") or (frappe.request.args.get("year") if getattr(frappe, "request", None) else None)
-	month = month or frappe.form_dict.get("month") or (frappe.request.args.get("month") if getattr(frappe, "request", None) else None)
-	return reports_mod.monthly_shipments_report(station, year, month)
 
 
 @frappe.whitelist()

@@ -4,7 +4,7 @@
  "creation": "2026-09-08 06:00:00.000000",
  "doctype": "DocType",
  "engine": "InnoDB",
- "field_order": ["company_name", "company_name_en"],
+ "field_order": ["company_name", "company_name_en", "deposits_enabled", "require_invoice_number", "shortage_gap_tolerance_liters", "pending_invoice_alert_days"],
  "fields": [
   {
    "fieldname": "company_name",
@@ -18,6 +18,34 @@
    "fieldtype": "Data",
    "in_list_view": 1,
    "label": "Company Name (EN)"
+  },
+  {
+   "default": "0",
+   "description": "Allow company users to attach deposits and unit prices to shipments",
+   "fieldname": "deposits_enabled",
+   "fieldtype": "Check",
+   "label": "Deposits Enabled"
+  },
+  {
+   "default": "0",
+   "description": "Require an invoice number on company invoices for this station's company",
+   "fieldname": "require_invoice_number",
+   "fieldtype": "Check",
+   "label": "Require Invoice Number"
+  },
+  {
+   "default": "200",
+   "description": "Absolute shortage gap above which a shipment is reported as an anomaly (litres)",
+   "fieldname": "shortage_gap_tolerance_liters",
+   "fieldtype": "Float",
+   "label": "Shortage Gap Tolerance (L)"
+  },
+  {
+   "default": "7",
+   "description": "Days after shipment date when a manual invoice still pending a number is reported",
+   "fieldname": "pending_invoice_alert_days",
+   "fieldtype": "Int",
+   "label": "Pending Invoice Alert Days"
   }
  ],
  "index_web_pages_for_search": 0,
@@ -49,6 +77,18 @@
   {
    "read": 1,
    "role": "Sejel Finance"
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sejel Company",
+   "share": 1,
+   "write": 1
   }
  ],
  "search_fields": "company_name",

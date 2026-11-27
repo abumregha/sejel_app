@@ -407,21 +407,21 @@ def _single_station_payload(sid, date, role):
 		})
 
 	try:
-		scheds = frappe.get_all(
-			"Shipment Schedule",
-			filters={"station": sid, "status": ["in", ["scheduled", "dispatched"]]},
-			fields=["name", "expected_shipping_date", "fuel_type", "quantity", "invoice_number"],
-			order_by="expected_shipping_date asc",
+		shipments = frappe.get_all(
+			"Shipment",
+			filters={"station": sid, "status": "scheduled"},
+			fields=["name", "shipment_date", "fuel_type", "invoiced_qty", "invoice_number"],
+			order_by="shipment_date asc",
 			limit=3,
 		)
-		for s in scheds:
+		for s in shipments:
 			alerts.append({
 				"type": "shipment_scheduled",
 				"severity": "info",
 				"message": "شحنة مجدولة: {0:,.0f} لتر {1} (فاتورة {2}) بتاريخ {3}".format(
-					float(s.quantity or 0), s.fuel_type or "", s.invoice_number or "—", s.expected_shipping_date or "—"
+					float(s.invoiced_qty or 0), s.fuel_type or "", s.invoice_number or "—", s.shipment_date or "—"
 				),
-				"link": "/app/inventory/shipment-schedules",
+				"link": "/app/inventory/shipments",
 			})
 	except Exception:
 		pass

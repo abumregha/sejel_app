@@ -6,3 +6,4 @@
 # Patches added in this section will be executed after doctypes are migrated
 sejel_app.patches.v1_user_station_binding
 sejel_app.patches.v2_fuel_consolidation
+sejel_app.patches.v3_shipment_setup

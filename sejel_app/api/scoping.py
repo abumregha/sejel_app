@@ -25,8 +25,8 @@ def scoped_station():
 DIRECT_STATION_DOCTYPES = {
 	"Station", "Island", "Machine", "Tank", "Employee", "Shift Definition",
 	"Shift", "Expense", "Expense Category", "Voucher Settlement",
-	"Reconciliation", "Delivery", "Delivery Request", "Tank Transfer",
-	"Fuel Reconciliation", "Station Deposit", "Shipment Schedule", "Stock Entry",
+	"Reconciliation", "Delivery Request", "Tank Transfer",
+	"Fuel Reconciliation", "Station Deposit", "Shipment",
 }
 
 
@@ -71,8 +71,6 @@ def explicit_station_filter(doctype, station):
 		return {"tank": ["in", _names("Tank", "station", station)]}
 	if doctype == "Meter":
 		return {"machine": ["in", _names("Machine", "station", station)]}
-	if doctype == "Shortage Claim":
-		return {"delivery": ["in", _names("Delivery", "station", station)]}
 	return None
 
 
@@ -105,8 +103,6 @@ def apply_to_filters(doctype, filters):
 		filters["tank"] = ["in", _names("Tank", "station", station)]
 	elif doctype == "Meter":
 		filters["machine"] = ["in", _names("Machine", "station", station)]
-	elif doctype == "Shortage Claim":
-		filters["delivery"] = ["in", _names("Delivery", "station", station)]
 	return filters
 
 
@@ -148,9 +144,6 @@ def _resolve_doc_station(doctype, name):
 	if doctype == "Tank Reading":
 		tank = _doc_field("Tank Reading", name, "tank")
 		return _doc_field("Tank", tank, "station") if tank else None
-	if doctype == "Shortage Claim":
-		delivery = _doc_field("Shortage Claim", name, "delivery")
-		return _doc_field("Delivery", delivery, "station") if delivery else None
 	doc_station = _doc_field(doctype, name, "station")
 	if doc_station is None:
 		# child-of-shift docs (cash collections, vouchers, POS, readings):
@@ -204,9 +197,6 @@ def payload_station(doctype, data):
 	if doctype == "Meter":
 		machine = data.get("machine")
 		return frappe.db.get_value("Machine", machine, "station") if machine else None
-	if doctype == "Shortage Claim":
-		delivery = data.get("delivery")
-		return frappe.db.get_value("Delivery", delivery, "station") if delivery else None
 	return None
 
 

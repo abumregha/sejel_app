@@ -14,8 +14,6 @@
   "deposit_amount",
   "reference",
   "notes",
-  "allocated_amount",
-  "balance",
   "shipments_count"
  ],
  "fields": [
@@ -84,23 +82,6 @@
   },
   {
    "default": "0",
-   "fieldname": "allocated_amount",
-   "fieldtype": "Currency",
-   "label": "Allocated Amount",
-   "options": "currency:LYD",
-   "read_only": 1
-  },
-  {
-   "default": "0",
-   "fieldname": "balance",
-   "fieldtype": "Currency",
-   "in_list_view": 1,
-   "label": "Balance",
-   "options": "currency:LYD",
-   "read_only": 1
-  },
-  {
-   "default": "0",
    "fieldname": "shipments_count",
    "fieldtype": "Int",
    "label": "عدد الشحنات المحجوزة",
@@ -111,9 +92,9 @@
  "index_web_pages_for_search": 0,
  "links": [
   {
-   "link_doctype": "Shipment Schedule",
-   "link_fieldname": "invoice_number",
-   "link_fieldtype": "Data"
+   "link_doctype": "Shipment",
+   "link_fieldname": "deposit",
+   "link_fieldtype": "Link"
   }
  ],
  "modified": "2026-10-18 06:00:00.000000",
@@ -149,6 +130,18 @@
   {
    "read": 1,
    "role": "Sejel Supervisor"
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sejel Company",
+   "share": 1,
+   "write": 1
   }
  ],
  "sort_field": "modified",

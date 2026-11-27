@@ -64,10 +64,6 @@
    "link_fieldname": "tank"
   },
   {
-   "link_doctype": "Delivery",
-   "link_fieldname": "tank"
-  },
-  {
    "link_doctype": "Tank Transfer",
    "link_fieldname": "from_tank"
   }

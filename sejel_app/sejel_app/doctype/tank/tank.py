@@ -32,15 +32,3 @@ class Tank(Document):
 			(self.fuel_type, since, since),
 		)
 		return result[0][0] if result else 0
-
-	def total_received(self, since=None):
-		filters = {"tank": self.name, "received_quantity": ["is", "set"]}
-		if since:
-			filters["arrival_date"] = [">=", since]
-		result = frappe.db.sql(
-			"""SELECT COALESCE(SUM(received_quantity), 0) FROM `tabDelivery`
-			WHERE tank = %s AND received_quantity IS NOT NULL AND docstatus = 1
-			AND (%s IS NULL OR arrival_date >= %s)""",
-			(self.name, since, since),
-		)
-		return result[0][0] if result else 0

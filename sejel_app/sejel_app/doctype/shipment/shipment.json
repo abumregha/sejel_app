@@ -1,0 +1,271 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-11-27 00:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "station",
+  "fuel_type",
+  "shipment_date",
+  "status",
+  "received_unmeasured",
+  "request_id",
+  "notes",
+  "invoice_section",
+  "invoice_source",
+  "invoice_number",
+  "manual_invoice_number",
+  "sales_invoice_number",
+  "invoice_status",
+  "measurement_section",
+  "invoiced_qty",
+  "pre_reading",
+  "post_reading",
+  "measured_qty",
+  "stated_shortage",
+  "measured_shortage",
+  "shortage_gap",
+  "company_section",
+  "deposit",
+  "unit_price"
+ ],
+ "fields": [
+  {
+   "fieldname": "station",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Station",
+   "options": "Station",
+   "reqd": 1
+  },
+  {
+   "fieldname": "fuel_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Fuel Type",
+   "options": "Fuel Type",
+   "reqd": 1
+  },
+  {
+   "fieldname": "shipment_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Shipment Date",
+   "reqd": 1
+  },
+  {
+   "default": "scheduled",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "options": "scheduled\nin_transit\nreceived\nundelivered"
+  },
+  {
+   "default": "0",
+   "fieldname": "received_unmeasured",
+   "fieldtype": "Check",
+   "label": "Received Unmeasured",
+   "read_only": 1
+  },
+  {
+   "fieldname": "request_id",
+   "fieldtype": "Data",
+   "label": "Request ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "label": "Notes"
+  },
+  {
+   "fieldname": "invoice_section",
+   "fieldtype": "Section Break",
+   "label": "Invoice"
+  },
+  {
+   "default": "company",
+   "fieldname": "invoice_source",
+   "fieldtype": "Select",
+   "label": "Invoice Source",
+   "options": "company\nmanual"
+  },
+  {
+   "fieldname": "invoice_number",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Invoice Number"
+  },
+  {
+   "fieldname": "manual_invoice_number",
+   "fieldtype": "Data",
+   "label": "Manual Invoice Number"
+  },
+  {
+   "fieldname": "sales_invoice_number",
+   "fieldtype": "Data",
+   "label": "Sales Invoice Number"
+  },
+  {
+   "fieldname": "invoice_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Invoice Status",
+   "options": "complete\npending_number",
+   "read_only": 1
+  },
+  {
+   "fieldname": "measurement_section",
+   "fieldtype": "Section Break",
+   "label": "Receipt Measurement"
+  },
+  {
+   "fieldname": "invoiced_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Invoiced Quantity (L)",
+   "reqd": 1
+  },
+  {
+   "fieldname": "pre_reading",
+   "fieldtype": "Float",
+   "label": "Pre Reading"
+  },
+  {
+   "fieldname": "post_reading",
+   "fieldtype": "Float",
+   "label": "Post Reading"
+  },
+  {
+   "fieldname": "measured_qty",
+   "fieldtype": "Float",
+   "in_list_view": 1,
+   "label": "Measured Quantity (L)"
+  },
+  {
+   "default": "0",
+   "fieldname": "stated_shortage",
+   "fieldtype": "Float",
+   "label": "Stated Shortage (L)"
+  },
+  {
+   "fieldname": "measured_shortage",
+   "fieldtype": "Float",
+   "label": "Measured Shortage (L)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "shortage_gap",
+   "fieldtype": "Float",
+   "label": "Shortage Gap (L)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "company_section",
+   "fieldtype": "Section Break",
+   "label": "Company Only"
+  },
+  {
+   "fieldname": "deposit",
+   "fieldtype": "Link",
+   "label": "Deposit",
+   "options": "Station Deposit",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "unit_price",
+   "fieldtype": "Float",
+   "label": "Unit Price",
+   "permlevel": 1,
+   "precision": "8"
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-11-27 00:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Sejel App",
+ "name": "Shipment",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "permlevel": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "permlevel": 0,
+   "read": 1,
+   "role": "Sejel Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "permlevel": 0,
+   "read": 1,
+   "role": "Sejel Supervisor",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "permlevel": 0,
+   "read": 1,
+   "role": "Sejel Finance",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "permlevel": 0,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sejel Company",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "export": 1,
+   "permlevel": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Sejel Company",
+   "write": 1
+  }
+ ],
+ "search_fields": "invoice_number,manual_invoice_number,sales_invoice_number",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "invoice_number",
+ "track_changes": 1
+}
