@@ -2,7 +2,10 @@ import frappe
 import json
 from frappe import _
 from .crud import get_list, get_doc, create_doc, update_doc, delete_doc
-from .scoping import apply_to_filters, check_station, check_station_payload, explicit_station_filter, scoped_station
+from .scoping import (
+	apply_to_filters, check_station, check_station_payload, explicit_station_filter,
+	resolve_company_request, scoped_station,
+)
 from . import reports as reports_mod
 from . import shipments as shipments_mod
 
@@ -393,7 +396,12 @@ def get_dashboard():
 	"""Station-scoped dashboard summary (legacy endpoint)."""
 	bound = scoped_station()
 	station = frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
-	if bound:
+	if isinstance(bound, list):
+		station = resolve_company_request(station)
+		if not station:
+			return {"station_required": True, "total_stations": 0, "total_tanks": 0,
+				"open_shifts": 0, "pending_deliveries": 0, "low_tanks": 0}
+	elif bound:
 		if station and station != bound:
 			frappe.throw("غير مصرح لك بالوصول إلا لبيانات محطتك", frappe.PermissionError)
 		station = bound
@@ -472,7 +480,16 @@ def daily_sales():
 
 	bound = scoped_station()
 	station = frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
-	if bound:
+	if isinstance(bound, list):
+		station = resolve_company_request(station)
+		if not station:
+			return {
+				"station_required": True, "station": None, "station_name": "",
+				"cash_sales": 0, "coupon_sales": 0, "coupon_details": [],
+				"epayment_sales": 0, "total_collection": 0, "total_expenses": 0,
+				"net_income": 0, "stations": [],
+			}
+	elif bound:
 		if station and station != bound:
 			frappe.throw("غير مصرح لك بالوصول إلا لبيانات محطتك", frappe.PermissionError)
 		station = bound

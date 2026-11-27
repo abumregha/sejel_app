@@ -1,6 +1,11 @@
 import frappe
 
 
+def _existing(doctypes):
+	"""Skip DocTypes removed by the shipment rebuild (legacy-safe)."""
+	return [dt for dt in doctypes if frappe.db.exists("DocType", dt)]
+
+
 def inspect_counts():
     tables = [
         "Station", "Island", "Machine", "Meter", "Tank", "Employee",
@@ -12,7 +17,7 @@ def inspect_counts():
         "Marketing Company",
     ]
     out = {}
-    for t in tables:
+    for t in _existing(tables):
         out[t] = frappe.db.count(t)
     return out
 
@@ -51,7 +56,7 @@ def wipe_all(keep_categories=True):
     """Delete all seeded/test data. Keeps: Users, Fuel Types,
     Expense Categories, Voucher Categories, Marketing Companies."""
     deleted = {}
-    for t in WIPE:
+    for t in _existing(WIPE):
         names = frappe.get_all(t, pluck="name")
         for n in names:
             try:

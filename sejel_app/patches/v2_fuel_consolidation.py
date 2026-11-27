@@ -34,6 +34,11 @@ def execute():
 			pluck="parent",
 		)
 		for dt in set(linked_doctypes):
+			# Legacy patch: the fuel-variant DocTypes (Delivery, etc.) were
+			# removed by the shipment rebuild. Skip them on newer sites rather
+			# than failing a fresh install or an already-migrated site.
+			if not frappe.db.exists("DocType", dt) or not frappe.db.table_exists(dt):
+				continue
 			frappe.db.sql(
 				"UPDATE `tab{}` SET fuel_type = %s WHERE fuel_type = %s".format(dt),
 				(target, variant),

@@ -17,6 +17,8 @@ from frappe import _
 from frappe.exceptions import DoesNotExistError, PermissionError
 from frappe.utils import now, today, add_days, getdate
 
+from .scoping import company_stations
+
 
 def _station_scoped_id(requested=None):
 	"""Resolve the station id, enforcing the supervisor binding.
@@ -24,20 +26,24 @@ def _station_scoped_id(requested=None):
 	Returns (station_id, role, error). error is a frappe.throw on violation.
 	"""
 	user_doc = frappe.get_doc("User", frappe.session.user)
+	roles = {r.role for r in user_doc.roles}
 	role = "supervisor"
-	for r in user_doc.roles:
-		if "Sejel Manager" in r.role:
-			role = "manager"
+	for candidate, label in (
+		("System Manager", "admin"), ("Sejel Manager", "manager"),
+		("Sejel Finance", "finance"), ("Sejel Company", "company"),
+		("Sejel Supervisor", "supervisor"),
+	):
+		if candidate in roles:
+			role = label
 			break
-		elif "Sejel Finance" in r.role:
-			role = "finance"
-			break
-		elif "Sejel Supervisor" in r.role:
-			role = "supervisor"
-			break
-		elif r.role == "System Manager":
-			role = "admin"
-			break
+
+	if role == "company":
+		stations = company_stations()
+		if not stations:
+			frappe.throw(_("غير مصرح لك بالوصول إلى بيانات المحطات"), PermissionError)
+		if requested and requested not in stations:
+			frappe.throw(_("غير مصرح لك بعرض بيانات محطة أخرى"), PermissionError)
+		return (requested or (stations[0] if len(stations) == 1 else None)), role, None
 
 	bound = getattr(user_doc, "sejel_station", None) or None
 	if bound:

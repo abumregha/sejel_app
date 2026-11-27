@@ -111,26 +111,28 @@ def admin_set_user_password():
 def _build_user_response():
 	user_doc = frappe.get_doc("User", frappe.session.user)
 
+	roles = {r.role for r in user_doc.roles}
 	role = "supervisor"
-	for r in user_doc.roles:
-		if "Sejel Manager" in r.role:
-			role = "manager"
-			break
-		elif "Sejel Finance" in r.role:
-			role = "finance"
-			break
-		elif "Sejel Supervisor" in r.role:
-			role = "supervisor"
-			break
-		elif r.role == "System Manager":
-			role = "admin"
+	for candidate, label in (
+		("System Manager", "admin"),
+		("Sejel Manager", "manager"),
+		("Sejel Finance", "finance"),
+		("Sejel Company", "company"),
+		("Sejel Supervisor", "supervisor"),
+	):
+		if candidate in roles:
+			role = label
 			break
 
-	# Supervisor binding: supervisors are scoped to their linked Station; owners,
-	# admins and finance are unbound (they may use the station selector).
+	# Supervisor binding: supervisors are scoped to their linked Station;
+	# company users are scoped to their Marketing Company instead. Admins,
+	# managers, owners and finance may use the station selector.
 	station_id = getattr(user_doc, "sejel_station", None) or None
-	if role not in ("supervisor",):
+	if role != "supervisor":
 		station_id = None
+	company_id = getattr(user_doc, "sejel_company", None) or None
+	if role != "company":
+		company_id = None
 
 	return {
 		"id": user_doc.name,
@@ -140,6 +142,7 @@ def _build_user_response():
 		"role": role,
 		"is_staff": role == "admin",
 		"station_id": station_id,
+		"company_id": company_id,
 		# CSRF token for unsafe methods (POST/PUT/DELETE) from the SPA —
 		# sent back via the X-Frappe-CSRF-Token header (see frontend api.js).
 		"csrf_token": frappe.sessions.get_csrf_token(),

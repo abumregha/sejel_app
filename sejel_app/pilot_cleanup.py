@@ -45,9 +45,14 @@ STATION_MASTERS = [
 ]
 
 
+def _existing(doctypes):
+	"""Skip DocTypes removed by the shipment rebuild (legacy-safe)."""
+	return [dt for dt in doctypes if frappe.db.exists("DocType", dt)]
+
+
 def clean(dry_run=False, keep_stations=True, wipe_users=False, zero_state=True):
 	counts = {}
-	for dt in OPERATIONAL_DOCS + ([] if keep_stations else STATION_MASTERS):
+	for dt in _existing(OPERATIONAL_DOCS + ([] if keep_stations else STATION_MASTERS)):
 		names = frappe.get_all(dt, pluck="name")
 		counts[dt] = len(names)
 		if not dry_run:

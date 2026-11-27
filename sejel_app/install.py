@@ -14,9 +14,18 @@ USER_STATION_FIELD = {
 	"description": "المحطة المرتبطة بهذا المستخدم (المشرف/العامل). يُترك فارغاً للمالك والإدارة.",
 }
 
+USER_COMPANY_FIELD = {
+	"fieldname": "sejel_company",
+	"fieldtype": "Link",
+	"options": "Marketing Company",
+	"label": "Sejel Company",
+	"insert_after": "sejel_station",
+	"description": "الشركة المرتبطة بمستخدم الشركة. يُترك فارغاً فيُمنع من كل بيانات المحطات.",
+}
+
 
 def ensure_user_station_binding():
-	"""Create `User.sejel_station` when it is missing. Safe to call any time.
+	"""Ensure `User.sejel_station` and `User.sejel_company` exist. Safe to re-run.
 
 	The patch `v1_user_station_binding` is recorded as executed during
 	`bench new-site --install-app`, but the Custom Field it inserted did not
@@ -27,12 +36,12 @@ def ensure_user_station_binding():
 	Install and migrate hooks are the durable guarantee: they run on new sites
 	and on every migration, and this function is a no-op once the field exists.
 	"""
-	if frappe.db.exists("Custom Field", {"dt": "User", "fieldname": "sejel_station"}):
-		return
-
 	# No explicit commit: after_install / after_migrate commit at the end, and a
 	# commit inside a unit test would persist the test's own fixtures.
-	create_custom_field("User", dict(USER_STATION_FIELD), ignore_validate=True)
+	if not frappe.db.exists("Custom Field", {"dt": "User", "fieldname": "sejel_station"}):
+		create_custom_field("User", dict(USER_STATION_FIELD), ignore_validate=True)
+	if not frappe.db.exists("Custom Field", {"dt": "User", "fieldname": "sejel_company"}):
+		create_custom_field("User", dict(USER_COMPANY_FIELD), ignore_validate=True)
 
 
 def after_install():

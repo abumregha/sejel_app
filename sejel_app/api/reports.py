@@ -23,6 +23,13 @@ def _resolve_report_stations(station=None):
 	station; unscoped users (admin/manager/finance) operate on the selected station.
 	"""
 	bound = scoped_station()
+	if isinstance(bound, list):
+		# Company scope: fail closed when unbound, confine to own stations.
+		if not bound:
+			frappe.throw("غير مصرح لك بالوصول إلى بيانات المحطات", frappe.PermissionError)
+		if station and station not in bound:
+			frappe.throw("غير مصرح لك بالوصول إلا لبيانات شركتك", frappe.PermissionError)
+		return [station] if station else bound
 	if bound:
 		if station and station != bound:
 			frappe.throw("غير مصرح لك بالوصول إلا لبيانات محطتك", frappe.PermissionError)
@@ -228,7 +235,10 @@ def export_station_excel(view="station", name=""):
 		# Reconciliation/Shift always carry station; guard anyway
 		frappe.throw("Cannot resolve station for export")
 	scoped = scoped_station()
-	if scoped and resolved != scoped:
+	if isinstance(scoped, list):
+		if not scoped or resolved not in scoped:
+			frappe.throw("غير مصرح لك بتصدير بيانات محطة أخرى", frappe.PermissionError)
+	elif scoped and resolved != scoped:
 		frappe.throw("غير مصرح لك بتصدير بيانات محطة أخرى", frappe.PermissionError)
 
 	wb = Workbook()

@@ -31,6 +31,13 @@ STATION_FIELDS = (
 	"name", "station", "invoice_number", "manual_invoice_number", "sales_invoice_number",
 	"shipment_date", "invoiced_qty", "status", "invoice_status",
 )
+STATUS_LABELS = {
+	"scheduled": "مجدولة",
+	"in_transit": "في الطريق",
+	"received": "مستلمة",
+	"undelivered": "غير مسلّمة",
+}
+
 COMPANY_FIELDS = STATION_FIELDS + (
 	"fuel_type", "measured_qty", "stated_shortage", "measured_shortage", "shortage_gap",
 	"received_unmeasured",
@@ -84,6 +91,16 @@ def _validate_period(month, year):
 def _resolve_station(station):
 	"""Explicit station wins, a bound user is confined to their own station."""
 	bound = scoped_station()
+	if isinstance(bound, list):
+		if not bound:
+			frappe.throw(_("غير مصرح لك بالوصول إلى بيانات المحطات"), frappe.PermissionError)
+		if station and station not in bound:
+			frappe.throw(_("غير مصرح لك بالوصول إلا لبيانات شركتك"), frappe.PermissionError)
+		if station:
+			return station
+		if len(bound) == 1:
+			return bound[0]
+		frappe.throw(_("المحطة مطلوبة"), frappe.ValidationError)
 	if bound:
 		if station and station != bound:
 			frappe.throw(_("غير مصرح لك بالوصول إلا لبيانات محطتك"), frappe.PermissionError)
@@ -116,23 +133,6 @@ def _totals(rows):
 
 
 # ---- SPA capability probe (auth.py is intentionally untouched) -------------
-
-@frappe.whitelist()
-def my_access():
-	"""Tell the SPA which shipment fields/reports this user may see.
-
-	`auth.py` is outside the shipments scope and does not map `Sejel Company`
-	to an SPA role, so the SPA asks this endpoint instead of guessing from role.
-	"""
-	roles = set(frappe.get_roles())
-	company = "Sejel Company" in roles or "System Manager" in roles
-	return {
-		"is_company": company,
-		"can_write_company_fields": company,
-		"can_read_company_reports": company,
-		"can_create_shipment": bool(roles.intersection(SHIPMENT_ROLES)),
-	}
-
 
 # ---- write paths (called by views.crud_list / views.crud_detail) ------------
 
@@ -254,7 +254,7 @@ def shipments_monthly_station_export(month=None, year=None, station=None):
 			row.invoice_number or row.manual_invoice_number or "",
 			str(row.shipment_date or ""),
 			float(row.invoiced_qty or 0),
-			row.status,
+			STATUS_LABELS.get(row.status, row.status or ""),
 			row.invoice_status,
 		])
 	ws.append(["الإجمالي", "", report["totals"]["total_invoiced_qty"], "", ""])
@@ -279,7 +279,7 @@ def shipments_monthly_station_print(month=None, year=None, station=None):
 			html.escape(str(r.invoice_number or r.manual_invoice_number or "")),
 			html.escape(str(r.shipment_date or "")),
 			html.escape(f"{float(r.invoiced_qty or 0):,.2f}"),
-			html.escape(str(r.status or "")),
+			html.escape(STATUS_LABELS.get(r.status, str(r.status or ""))),
 		)
 		for r in report["rows"]
 	)

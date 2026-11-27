@@ -1,5 +1,62 @@
 import frappe
 
+# A Sejel Company user is scoped to a LIST of stations (all stations of their
+# marketing company). An unbound company user gets an empty list, which every
+# consumer below treats as "no access" — fail closed, never all stations.
+# Existing station-bound roles keep returning a single station name or None.
+
+
+def is_company_user(user=None):
+	"""True for a Sejel Company user who is not also a System Manager."""
+	roles = frappe.get_roles(user or frappe.session.user)
+	return (
+		"Sejel Company" in roles
+		and "System Manager" not in roles
+		and "Sejel Manager" not in roles
+	)
+
+
+def company_stations(user=None):
+	"""Stations owned by the user's marketing company; [] if unbound.
+
+	Returns None for users that are not Sejel Company users.
+	"""
+	if not is_company_user(user):
+		return None
+	company = frappe.db.get_value("User", user or frappe.session.user, "sejel_company")
+	if not company:
+		return []
+	return frappe.get_all("Station", filters={"marketing_company": company}, pluck="name") or []
+
+
+def resolve_company_request(requested=None, required=False):
+	"""Resolve a requested station for a company user, failing closed.
+
+	Non-company callers get None so their existing behaviour is unchanged.
+	"""
+	scope = company_stations()
+	if scope is None:
+		return None
+	if not scope:
+		frappe.throw("غير مصرح لك بالوصول إلى بيانات المحطات", frappe.PermissionError)
+	if requested and requested not in scope:
+		frappe.throw("غير مصرح لك بالوصول إلى بيانات محطة أخرى", frappe.PermissionError)
+	if requested:
+		return requested
+	if len(scope) == 1:
+		return scope[0]
+	if required:
+		frappe.throw("المحطة مطلوبة", frappe.ValidationError)
+	return None
+
+
+def _names_in(doctype, field, stations):
+	"""Parent ids whose `field` points at one of the given stations."""
+	if not stations:
+		return [""]
+	rows = frappe.get_all(doctype, filters={field: ["in", stations]}, pluck="name")
+	return rows or [""]
+
 
 def scoped_station():
 	"""The station name this user is bound to, or None.
@@ -17,6 +74,9 @@ def scoped_station():
 		return None
 	if "Sejel Manager" in frappe.get_roles(user):
 		return None
+	if is_company_user(user):
+		# List of allowed stations; [] means no access at all.
+		return company_stations(user)
 	return frappe.db.get_value("User", user, "sejel_station") or None
 
 
@@ -74,6 +134,27 @@ def explicit_station_filter(doctype, station):
 	return None
 
 
+def _apply_company_filters(doctype, filters, stations):
+	"""Force a company user's station allow-list onto a list query."""
+	filters = dict(filters or {})
+	if doctype == "Station":
+		filters["name"] = ["in", stations]
+	elif doctype in STATION_OR_GLOBAL_DOCTYPES:
+		# No shared/global rows for company users: fail closed.
+		filters["station"] = ["in", stations]
+	elif doctype in DIRECT_STATION_DOCTYPES:
+		filters["station"] = ["in", stations]
+	elif doctype in ("Meter Reading", "Cash Collection", "Voucher", "POS Record"):
+		filters["shift"] = ["in", _names_in("Shift", "station", stations)]
+	elif doctype == "Shift Fuel Summary":
+		filters["reconciliation"] = ["in", _names_in("Reconciliation", "station", stations)]
+	elif doctype == "Tank Reading":
+		filters["tank"] = ["in", _names_in("Tank", "station", stations)]
+	elif doctype == "Meter":
+		filters["machine"] = ["in", _names_in("Machine", "station", stations)]
+	return filters
+
+
 def apply_to_filters(doctype, filters):
 	"""Force the station filter onto a filters dict for station-bound users.
 
@@ -82,6 +163,8 @@ def apply_to_filters(doctype, filters):
 	their parent's ids. Doctypes with no path to a station are left untouched.
 	"""
 	station = scoped_station()
+	if isinstance(station, list):
+		return _apply_company_filters(doctype, filters, station)
 	if not station:
 		return filters
 	filters = dict(filters or {})
@@ -161,6 +244,13 @@ def _resolve_doc_station(doctype, name):
 def check_station(doctype, name):
 	"""Raise if a station-bound user reads/writes a doc outside their station."""
 	station = scoped_station()
+	if isinstance(station, list):
+		if doctype in GLOBAL_DOCTYPES:
+			return
+		doc_station = name if doctype == "Station" else _resolve_doc_station(doctype, name)
+		if doc_station not in station:
+			frappe.throw("غير مصرح لك بالوصول إلا لبيانات شركتك", frappe.PermissionError)
+		return
 	if not station:
 		return
 	if doctype in GLOBAL_DOCTYPES:
@@ -208,6 +298,13 @@ def check_station_payload(doctype, data):
 	user's own.
 	"""
 	station = scoped_station()
+	if isinstance(station, list):
+		if not data or doctype in GLOBAL_DOCTYPES:
+			return
+		target = payload_station(doctype, data)
+		if target is not None and target not in station:
+			frappe.throw("غير مصرح لك بحفظ بيانات تخص شركة أخرى", frappe.PermissionError)
+		return
 	if not station or not data:
 		return
 	if doctype in GLOBAL_DOCTYPES:

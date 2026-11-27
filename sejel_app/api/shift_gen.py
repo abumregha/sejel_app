@@ -2,7 +2,7 @@ import frappe
 from frappe import _
 from frappe.utils import nowdate, getdate
 
-from .scoping import scoped_station
+from .scoping import resolve_company_request, scoped_station
 
 DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
@@ -27,7 +27,9 @@ def generate_shifts_for_date(date=None, emergency=0, station=None):
 
 	bound = scoped_station()
 	req_station = station or frappe.form_dict.get("station") or (frappe.request.args.get("station") if getattr(frappe, "request", None) else None)
-	if bound:
+	if isinstance(bound, list):
+		station = resolve_company_request(req_station)
+	elif bound:
 		if req_station and req_station != bound:
 			frappe.throw(_("غير مصرح لك بالوصول إلا لبيانات محطتك"), frappe.PermissionError)
 		station = bound

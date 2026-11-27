@@ -62,11 +62,11 @@ class Shift(Document):
 		self.create_reconciliation()
 
 	def reopen_shift(self):
-		"""Reopen a submitted or closed shift for corrections. Admin/owner only."""
+		"""Reopen a submitted or closed shift for corrections. System Manager only."""
 		if self.status not in ("submitted", "closed"):
 			frappe.throw(_("المناوبة مفتوحة بالفعل ولا تحتاج إعادة فتح"))
-		if "System Manager" not in frappe.get_roles() and "Owner" not in frappe.get_roles():
-			frappe.throw(_("فقط المالك أو المدير يمكنه إعادة فتح المناوبة"))
+		if "System Manager" not in frappe.get_roles():
+			frappe.throw(_("فقط مدير النظام يمكنه إعادة فتح المناوبة"), frappe.PermissionError)
 		if self.status == "closed":
 			recon_name = frappe.db.exists("Reconciliation", {"shift": self.name})
 			if recon_name:

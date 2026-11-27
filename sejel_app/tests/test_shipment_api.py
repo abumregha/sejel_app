@@ -45,6 +45,8 @@ class TestShipmentAPI(FrappeTestCase):
 		}
 		if station:
 			data["sejel_station"] = station.name
+		if role == "Sejel Company":
+			data["sejel_company"] = self.company.name
 		frappe.get_doc(data).insert(ignore_permissions=True)
 		return email
 
@@ -74,13 +76,12 @@ class TestShipmentAPI(FrappeTestCase):
 		finally:
 			frappe.set_user("Administrator")
 
-	def test_my_access_probe_identifies_company_users(self):
+	def test_auth_reports_company_as_its_own_spa_role(self):
+		from sejel_app.api import auth as auth_api
 		company = self._user("accessc", "Sejel Company")
 		manager = self._user("accessm", "Sejel Manager")
-		self.assertTrue(self._as(company, api.my_access)["is_company"])
-		self.assertTrue(self._as(company, api.my_access)["can_read_company_reports"])
-		self.assertFalse(self._as(manager, api.my_access)["is_company"])
-		self.assertFalse(self._as(manager, api.my_access)["can_read_company_reports"])
+		self.assertEqual(self._as(company, auth_api._build_user_response)["role"], "company")
+		self.assertEqual(self._as(manager, auth_api._build_user_response)["role"], "manager")
 
 	# ---- acceptance 6: company fields never leave the server ---------------
 
