@@ -93,6 +93,97 @@ def get_deposit_balance(deposit):
 	return (amount or 0) - (allocated[0][0] or 0)
 
 
+def get_station_deposit_balance(station):
+	"""Arrival-based deposit balance and chronological balance record.
+
+	Deposits add to the balance; a Shipment deducts `invoiced_qty * unit_price`
+	once it arrives (`status == "received"`). Scheduled/in-transit shipments are
+	listed as pending allocations without reducing the arrival-based balance.
+	All amounts are computed in the backend — the SPA never derives money.
+	"""
+	settings = get_company_settings(station)
+	result = {
+		"enabled": bool(settings["deposits_enabled"]),
+		"currency": "د.ل",
+		"deposit_total": 0.0,
+		"deducted_total": 0.0,
+		"pending_total": 0.0,
+		"balance": 0.0,
+		"balance_including_pending": 0.0,
+		"last_arrival": None,
+		"entries": [],
+	}
+	if not result["enabled"] or not station:
+		return result
+
+	deposits = frappe.get_all(
+		"Station Deposit", filters={"station": station},
+		fields=["name", "invoice_number", "invoice_date", "deposit_amount", "creation"],
+		order_by="invoice_date asc, creation asc",
+	)
+	if not deposits:
+		return result
+
+	shipments = frappe.get_all(
+		"Shipment", filters={"deposit": ["in", [d.name for d in deposits]]},
+		fields=["name", "shipment_date", "creation", "status", "invoiced_qty",
+			"unit_price", "invoice_number", "manual_invoice_number"],
+		order_by="shipment_date asc, creation asc",
+	)
+	entries = []
+	for d in deposits:
+		entries.append({
+			"type": "deposit",
+			"date": str(d.invoice_date or ""),
+			"reference": d.invoice_number or d.name,
+			"label": "وديعة",
+			"amount": float(d.deposit_amount or 0),
+			"status": None,
+			"deducted": True,
+			"sort_key": (str(d.invoice_date or ""), str(d.creation or ""), 0, d.name),
+		})
+	for s in shipments:
+		received = s.status == "received"
+		entries.append({
+			"type": "shipment",
+			"date": str(s.shipment_date or ""),
+			"reference": s.invoice_number or s.manual_invoice_number or s.name,
+			"label": "خصم شحنة مستلمة" if received else "شحنة بانتظار الاستلام",
+			"amount": float(s.invoiced_qty or 0) * float(s.unit_price or 0),
+			"status": s.status,
+			"deducted": received,
+			"sort_key": (str(s.shipment_date or ""), str(s.creation or ""), 1, s.name),
+		})
+	entries.sort(key=lambda e: e["sort_key"])
+
+	balance = 0.0
+	deducted_total = 0.0
+	pending_total = 0.0
+	last_arrival = None
+	for e in entries:
+		if e["type"] == "deposit":
+			balance += e["amount"]
+		elif e["deducted"]:
+			balance -= e["amount"]
+			deducted_total += e["amount"]
+			last_arrival = {"date": e["date"], "reference": e["reference"], "amount": e["amount"]}
+		else:
+			pending_total += e["amount"]
+		e.pop("sort_key")
+		e["balance"] = balance if e["deducted"] else None
+
+	result.update({
+		"deposit_total": sum(float(d.deposit_amount or 0) for d in deposits),
+		"deducted_total": deducted_total,
+		"pending_total": pending_total,
+		"balance": balance,
+		"balance_including_pending": balance - pending_total,
+		"last_arrival": last_arrival,
+		"entries": list(reversed(entries)),  # newest first for the UI
+	})
+	return result
+
+
 class Shipment(Document):
 	def validate(self):
 		self.validate_invoiced_qty()

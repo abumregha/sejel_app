@@ -17,6 +17,7 @@ from frappe import _
 from frappe.exceptions import DoesNotExistError, PermissionError
 from frappe.utils import now, today, add_days, getdate
 
+from ..sejel_app.doctype.shipment.shipment import get_station_deposit_balance
 from .scoping import company_stations
 
 
@@ -94,7 +95,7 @@ def dashboard_station():
 	Unbound users must select a station (global station selector) to avoid mixing
 	data/calculations across stations.
 	"""
-	frappe.only_for(["System Manager", "Sejel Manager", "Sejel Finance", "Sejel Supervisor"])
+	frappe.only_for(["System Manager", "Sejel Manager", "Sejel Finance", "Sejel Supervisor", "Sejel Company"])
 
 	requested = frappe.form_dict.get("station") or None
 	date = frappe.form_dict.get("date") or today()
@@ -456,8 +457,12 @@ def _single_station_payload(sid, date, role):
 		"reconciliation_status": (rec.status if rec else None),
 	}
 
+	# Deposit money is permlevel-1 company-only: fail closed for station roles.
+	deposit_balance = get_station_deposit_balance(sid) if role in ("admin", "company") else None
+
 	return {
 		"mode": "station",
+		"deposit_balance": deposit_balance,
 		"station": {
 			"id": station.name,
 			"name": station.station_name or station.name,

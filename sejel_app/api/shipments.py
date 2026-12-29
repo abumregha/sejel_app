@@ -18,6 +18,7 @@ from ..sejel_app.doctype.shipment.shipment import (
 	detect_anomalies,
 	get_company_settings,
 	get_deposit_balance,
+	get_station_deposit_balance,
 )
 from .scoping import check_station, check_station_payload, scoped_station
 
@@ -339,6 +340,17 @@ def shipments_monthly_company(month=None, year=None, station=None):
 		"deposits": deposits,
 		"deposit_balance_total": sum(float(d["balance"] or 0) for d in deposits),
 	}
+
+
+@frappe.whitelist()
+def get_deposit_balance_record(station=None):
+	"""Company-only chronological balance record: deposits and arrival deductions."""
+	_require_roles(COMPANY_ROLES)
+	station = _resolve_station(station)
+	record = get_station_deposit_balance(station)
+	record["station"] = station
+	record["station_name"] = frappe.db.get_value("Station", station, "station_name") or station
+	return record
 
 
 # ---- report 3: company-only exception list ---------------------------------
