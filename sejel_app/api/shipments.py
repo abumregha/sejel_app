@@ -11,7 +11,7 @@ import json
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, cint, get_last_day, getdate, today
+from frappe.utils import add_days, cint, get_last_day, getdate, random_string, today
 
 from ..sejel_app.doctype.shipment.shipment import (
 	COMPANY_ONLY_FIELDS,
@@ -45,6 +45,18 @@ COMPANY_FIELDS = STATION_FIELDS + (
 )
 
 
+def _parse_rows(rows):
+	"""Parse the bulk batch (JSON string, list, or {rows: [...]})."""
+	if isinstance(rows, str):
+		try:
+			rows = json.loads(rows)
+		except ValueError:
+			frappe.throw(_("بيانات الطلب غير صالحة"), frappe.ValidationError)
+	if isinstance(rows, dict):
+		rows = rows.get("rows")
+	return rows
+
+
 def _parse(data):
 	if isinstance(data, str):
 		try:
@@ -69,6 +81,48 @@ def _require_roles(allowed):
 def _has_company_access():
 	roles = frappe.get_roles()
 	return "System Manager" in roles or "Sejel Company" in roles
+
+
+class ShipmentAnomalyRequired(frappe.ValidationError):
+	"""Raised when a quantity anomaly needs explicit confirmation.
+
+	A distinct type so a bulk call can tell "needs confirmation" apart from a
+	real validation failure and report it per row.
+	"""
+
+
+def _insert_shipment(data, station):
+	"""(Re)insert one Shipment row. Returns (name, duplicate). Shared by the
+	single-shot create and the bulk create so both enforce identical rules.
+	"""
+	request_id = data.pop("request_id", None) or None
+	confirm_anomaly = cint(data.pop("confirm_anomaly", 0))
+	confirm_unmeasured = cint(data.pop("confirm_unmeasured", 0))
+	for key in ("name", "owner", "doctype", "idx", "creation", "modified", "modified_by"):
+		data.pop(key, None)
+	data["station"] = station
+	if not _has_company_access():
+		for field in COMPANY_ONLY_FIELDS:
+			data.pop(field, None)
+
+	if request_id:
+		existing = frappe.db.get_value(
+			"Shipment", {"request_id": request_id, "owner": frappe.session.user}, "name"
+		)
+		if existing:
+			return existing, True
+		data["request_id"] = request_id  # persisted so a retry is idempotent
+
+	doc = frappe.get_doc({"doctype": "Shipment", **data})
+	warnings = detect_anomalies(doc)
+	if warnings and not confirm_anomaly:
+		raise ShipmentAnomalyRequired(
+			_("تنبيه في الكمية — {0}").format(" ".join(w.get("message", "") for w in warnings))
+		)
+	doc.flags.confirm_anomaly = confirm_anomaly
+	doc.flags.confirm_unmeasured = confirm_unmeasured
+	doc.insert()
+	return doc.name, False
 
 
 def _serialize(doc):
@@ -156,6 +210,7 @@ def create(data=None):
 	data = _parse(data)
 	check_station_payload("Shipment", data)
 
+	station = data.get("station")
 	request_id = data.pop("request_id", None) or None
 	confirm_anomaly = cint(data.pop("confirm_anomaly", 0))
 	confirm_unmeasured = cint(data.pop("confirm_unmeasured", 0))
@@ -169,18 +224,76 @@ def create(data=None):
 		if existing:
 			return _serialize(frappe.get_doc("Shipment", existing))
 
-	doc = frappe.get_doc({"doctype": "Shipment", **data})
-	warnings = detect_anomalies(doc)
-	if warnings and not confirm_anomaly:
+	data["request_id"] = request_id
+	data["confirm_anomaly"] = confirm_anomaly
+	data["confirm_unmeasured"] = confirm_unmeasured
+	name, _duplicate = _insert_shipment(data, station)
+	return _serialize(frappe.get_doc("Shipment", name))
+
+
+# Many shipments arrive on the same day (one per invoice/truck). The client
+# needs to record them in one pass; this endpoint reuses the single-shipment
+# rules per row and reports a result per row, so one bad row cannot lose the
+# others. Each row is isolated in its own savepoint.
+MAX_BULK_ROWS = 50
+
+
+@frappe.whitelist()
+def create_many(station=None, rows=None, confirm_anomaly=0):
+	"""Create several shipments for one station in a single call.
+
+	Returns {station, created: [{row, name, duplicate}], errors: [{row, message,
+	anomaly}], requires_confirmation}. Rows are all-or-nothing *per row*.
+	"""
+	_require_roles(SHIPMENT_ROLES)
+	station = _resolve_station(station)
+	check_station_payload("Shipment", {"station": station})
+
+	rows = _parse_rows(rows)
+	if not isinstance(rows, list) or not rows:
+		frappe.throw(_("لا توجد شحنات للحفظ"), frappe.ValidationError)
+	if len(rows) > MAX_BULK_ROWS:
 		frappe.throw(
-			_("هذه الشحنة تحتوي على إنذار في الكمية — يرجى التأكيد قبل الحفظ"),
+			_("الحد الأقصى {0} شحنة في المرة الواحدة").format(MAX_BULK_ROWS),
 			frappe.ValidationError,
 		)
-	doc.flags.confirm_anomaly = confirm_anomaly
-	doc.flags.confirm_unmeasured = confirm_unmeasured
-	doc.request_id = request_id
-	doc.insert()
-	return _serialize(doc)
+	confirm_all = cint(confirm_anomaly)
+
+	created, errors = [], []
+	for index, raw in enumerate(rows, start=1):
+		row = _parse(raw)
+		row_station = row.pop("station", None)
+		if row_station and row_station != station:
+			errors.append({
+				"row": index, "anomaly": False,
+				"message": _("كل الشحنات في الطلب يجب أن تكون لنفس المحطة"),
+			})
+			continue
+		if not confirm_all:
+			row.pop("confirm_anomaly", None)
+		else:
+			row["confirm_anomaly"] = 1
+
+		save_point = "bulk_shipment_" + random_string(8)
+		frappe.db.savepoint(save_point)
+		try:
+			name, duplicate = _insert_shipment(row, station)
+		except Exception as exc:
+			frappe.db.rollback(save_point=save_point)
+			errors.append({
+				"row": index,
+				"anomaly": isinstance(exc, ShipmentAnomalyRequired),
+				"message": str(exc) or _("تعذر حفظ الشحنة"),
+			})
+		else:
+			created.append({"row": index, "name": name, "duplicate": duplicate})
+
+	return {
+		"station": station,
+		"created": created,
+		"errors": errors,
+		"requires_confirmation": bool(errors) and all(e["anomaly"] for e in errors),
+	}
 
 
 @frappe.whitelist()
